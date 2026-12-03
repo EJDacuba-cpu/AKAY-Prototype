@@ -490,6 +490,13 @@ class HealthRecordDraftPayloadServiceTest extends TestCase
             'temp' => '37.5',
             'weight' => '60',
             'height' => '165',
+            'vitalSignsStatus' => [
+                'bloodPressure' => 'High',
+                'pulse' => '',
+                'spo2' => '',
+                'temp' => 'Normal',
+                'fbs' => '',
+            ],
             'followUpStatus' => 'Routine Monitoring',
             'followUpDate' => '2026-09-03',
             'followUpTime' => '10:00',
@@ -818,5 +825,48 @@ class HealthRecordDraftPayloadServiceTest extends TestCase
         $this->assertSame('Second concern', $sanitized['additionalChiefComplaint']);
         $this->assertSame('Since dawn', $sanitized['additionalHistoryOfPresentIllness']);
         $this->assertSame($sanitized, $service->sanitize($sanitized));
+    }
+
+    public function test_vital_signs_status_indicators_survive_bhc_and_rhu_drafts_and_reject_diagnoses(): void
+    {
+        $service = new HealthRecordDraftPayloadService();
+
+        foreach (['bhc_general_v2', 'rhu_itr_v1'] as $workflow) {
+            $payload = [
+                'consultationWorkflow' => $workflow,
+                'systolicBp' => '130',
+                'diastolicBp' => '80',
+                'pulse' => '80',
+                'spo2' => '80',
+                'temp' => '34',
+                'fbs' => '80',
+                'vitalSignsStatus' => [
+                    'bloodPressure' => 'High',
+                    'pulse' => 'Normal',
+                    'spo2' => 'Low',
+                    'temp' => 'Low',
+                    'fbs' => 'Normal',
+                ],
+            ];
+            $sanitized = $service->sanitize($payload);
+            $this->assertSame($payload['vitalSignsStatus'], $sanitized['vitalSignsStatus']);
+            $this->assertSame($sanitized, $service->sanitizeStored($sanitized));
+        }
+
+        // Pre-indicator saved drafts without vitalSignsStatus remain valid on read and write.
+        $legacyDraft = ['consultationWorkflow' => 'bhc_general_v2', 'systolicBp' => '130', 'diastolicBp' => '80'];
+        $this->assertSame($legacyDraft, $service->sanitizeStored($legacyDraft));
+
+        $this->expectException(ValidationException::class);
+        $service->sanitize([
+            'consultationWorkflow' => 'bhc_general_v2',
+            'vitalSignsStatus' => [
+                'bloodPressure' => 'Hypertension',
+                'pulse' => 'Normal',
+                'spo2' => 'Normal',
+                'temp' => 'Normal',
+                'fbs' => 'Diabetes',
+            ],
+        ]);
     }
 }

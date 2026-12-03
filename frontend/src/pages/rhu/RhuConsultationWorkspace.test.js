@@ -233,3 +233,18 @@ test("RHU review receives every clinical form and service input, without repeati
   assert.match(workspace, /<ConsultationReviewStep\s+hideHeading/);
 });
 
+test("both BHC and RHU workspaces render real-time vital sign status badges and sync draft vitalSignsStatus", () => {
+  const bhc = readFileSync(join(here, "../bhc/ConsultationWorkspace.jsx"), "utf8");
+  for (const source of [workspace, bhc]) {
+    assert.match(source, /getVitalSignsStatus/);
+    assert.match(source, /restoreDraftVitalSigns\(payload\)/);
+    assert.match(source, /VitalStatusRow/);
+    assert.match(source, /status=\{vitalSignsStatus\.bloodPressure\}/);
+    assert.match(source, /status=\{vitalSignsStatus\.pulse\}/);
+    assert.match(source, /status=\{vitalSignsStatus\.spo2\}/);
+    assert.match(source, /status=\{vitalSignsStatus\.temp\}/);
+    assert.match(source, /status=\{vitalSignsStatus\.fbs\}/);
+    assert.match(source, /\bvitalSignsStatus,/);
+  }
+});
+

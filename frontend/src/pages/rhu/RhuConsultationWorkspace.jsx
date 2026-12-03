@@ -175,7 +175,14 @@ import { backgroundUpdateErrors as stagedHistoryErrors } from "../../utils/backg
 import { omitHiddenSocialFromUpdate } from "../../utils/backgroundEditing";
 import { calculateBmi, formatBmi } from "../../utils/bmi";
 import { shouldShowBmiDisplay } from "../../utils/infantVisibility";
-import { areVitalSignsBlank, EMPTY_VITALS_REMINDER, vitalSignsErrors } from "../../utils/vitalSigns";
+import {
+  areVitalSignsBlank,
+  EMPTY_VITALS_REMINDER,
+  getVitalSignsStatus,
+  restoreDraftVitalSigns,
+  vitalSignsErrors,
+} from "../../utils/vitalSigns";
+import { VitalStatusRow } from "../../components/features/health-records/VitalStatusBadge";
 import {
   historyErrorMessages,
   visitAnswerDraftFields,
@@ -289,6 +296,10 @@ export default function RhuConsultationWorkspace() {
   const [weight, setWeight] = useState("");
   const [height, setHeight] = useState("");
   const [fbs, setFbs] = useState("");
+  const vitalSignsStatus = useMemo(
+    () => getVitalSignsStatus({ systolicBp, diastolicBp, pulse, spo2, temp, fbs }),
+    [systolicBp, diastolicBp, pulse, spo2, temp, fbs],
+  );
   const [physicalExam, setPhysicalExam] = useState("");
   const [laboratoryTests, setLaboratoryTests] = useState([]);
   const laboratoryHistory = useQuery({
@@ -713,6 +724,7 @@ export default function RhuConsultationWorkspace() {
       weight,
       height,
       fbs,
+      vitalSignsStatus,
       physicalExam,
       laboratoryTests,
       bodyFindings,
@@ -782,6 +794,7 @@ export default function RhuConsultationWorkspace() {
       weight,
       height,
       fbs,
+      vitalSignsStatus,
       physicalExam,
       laboratoryTests,
       bodyFindings,
@@ -888,14 +901,15 @@ export default function RhuConsultationWorkspace() {
     setInformant(payload.informant || (patient ? defaultInformant(patient, new Date()) : null));
     setSimilarIllness(payload.similarIllness || null);
     setBackgroundUpdate(restoreBackgroundUpdate(payload.backgroundUpdate));
-    setSystolicBp(payload.systolicBp || "");
-    setDiastolicBp(payload.diastolicBp || "");
-    setTemp(payload.temp || "");
-    setPulse(payload.pulse || "");
-    setSpo2(payload.spo2 || "");
-    setWeight(payload.weight || "");
-    setHeight(payload.height || "");
-    setFbs(payload.fbs || "");
+    const restoredVitals = restoreDraftVitalSigns(payload);
+    setSystolicBp(restoredVitals.systolicBp);
+    setDiastolicBp(restoredVitals.diastolicBp);
+    setTemp(restoredVitals.temp);
+    setPulse(restoredVitals.pulse);
+    setSpo2(restoredVitals.spo2);
+    setWeight(restoredVitals.weight);
+    setHeight(restoredVitals.height);
+    setFbs(restoredVitals.fbs);
     setPhysicalExam(payload.physicalExam || "");
     setLaboratoryTests(restoreLaboratoryTests(payload));
     setBodyFindings(normalizeBodyFindings(payload.bodyFindings));
@@ -1993,15 +2007,16 @@ export default function RhuConsultationWorkspace() {
                           name="bloodPressure"
                           systolic={systolicBp}
                           diastolic={diastolicBp}
+                          status={vitalSignsStatus.bloodPressure}
                           error={validationErrors.bloodPressure || validationErrors.systolicBp || validationErrors.diastolicBp}
                           onSystolicChange={(value) => { clearError("bloodPressure"); clearError("systolicBp"); setSystolicBp(value); }}
                           onDiastolicChange={(value) => { clearError("bloodPressure"); clearError("diastolicBp"); setDiastolicBp(value); }}
                         />
-                        <ExamField label="Pulse Rate" name="pulse" error={validationErrors.pulse} value={pulse} onChange={(value) => { clearError("pulse"); setPulse(value); }} placeholder="bpm" />
-                        <ExamField label="SpO₂" name="spo2" error={validationErrors.spo2} value={spo2} onChange={(value) => { clearError("spo2"); setSpo2(value); }} placeholder="%" />
+                        <ExamField label="Pulse Rate" name="pulse" status={vitalSignsStatus.pulse} showStatus error={validationErrors.pulse} value={pulse} onChange={(value) => { clearError("pulse"); setPulse(value); }} placeholder="bpm" />
+                        <ExamField label="SpO₂" name="spo2" status={vitalSignsStatus.spo2} showStatus error={validationErrors.spo2} value={spo2} onChange={(value) => { clearError("spo2"); setSpo2(value); }} placeholder="%" />
                         <ExamField label="Weight" name="weight" error={validationErrors.weight} value={weight} onChange={(value) => { clearError("weight"); setWeight(value); }} placeholder="kg" />
                         <ExamField label="Height" name="height" error={validationErrors.height} value={height} onChange={(value) => { clearError("height"); setHeight(value); }} placeholder="cm" />
-                        <ExamField label="Temperature" name="temp" error={validationErrors.temp} value={temp} onChange={(value) => { clearError("temp"); setTemp(value); }} placeholder="°C" />
+                        <ExamField label="Temperature" name="temp" status={vitalSignsStatus.temp} showStatus error={validationErrors.temp} value={temp} onChange={(value) => { clearError("temp"); setTemp(value); }} placeholder="°C" />
                         {shouldShowBmiDisplay(patient, visit?.consultationDate || visit?.date || new Date()) && (
                           <BmiOutputField weight={weight} height={height} />
                         )}
@@ -2015,6 +2030,8 @@ export default function RhuConsultationWorkspace() {
                           <ExamField
                             label="Fasting Blood Sugar (FBS) (mg/dL)"
                             name="fbs"
+                            status={vitalSignsStatus.fbs}
+                            showStatus
                             error={validationErrors["vital_signs.fbs"] || validationErrors.fbs}
                             value={fbs}
                             onChange={(value) => { clearError("fbs"); clearError("vital_signs.fbs"); setFbs(value); }}
@@ -2395,7 +2412,7 @@ export default function RhuConsultationWorkspace() {
   );
 }
 
-function ExamField({ label, name, error, value, onChange, placeholder }) {
+function ExamField({ label, name, error, value, onChange, placeholder, status = "", showStatus = false }) {
   return (
     <div>
       <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#374151]">{label}</label>
@@ -2409,6 +2426,7 @@ function ExamField({ label, name, error, value, onChange, placeholder }) {
           error ? "border-[#DC2626] ring-2 ring-red-200" : "border-[#D1D5DB]"
         }`}
       />
+      {showStatus && <VitalStatusRow status={status} label={label} />}
       {error ? <p className="mt-1 text-[11px] font-medium text-[#DC2626]">{error}</p> : null}
     </div>
   );
@@ -2420,6 +2438,7 @@ function BpInputGroup({
   onSystolicChange,
   onDiastolicChange,
   error = "",
+  status = "",
   name,
 }) {
   const inputClass = error
@@ -2453,11 +2472,14 @@ function BpInputGroup({
           className={`h-9 w-full rounded-none border px-3 text-sm outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${inputClass}`}
         />
       </div>
+      <VitalStatusRow
+        status={status}
+        label="Blood Pressure"
+        caption="Systolic / Diastolic"
+      />
       {error ? (
-        <p className="mt-1 text-[11px] font-medium text-[#DC2626]">{error}</p>
-      ) : (
-        <p className="mt-1 text-[9px] text-[#BFBFBF]">Systolic / Diastolic</p>
-      )}
+        <span className="mt-1 block text-[11px] font-medium text-[#DC2626]">{error}</span>
+      ) : null}
     </div>
   );
 }

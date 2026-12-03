@@ -172,6 +172,15 @@ class HealthRecordDraftPayloadService
         'weight' => self::SCALAR,
         'height' => self::SCALAR,
         'fbs' => self::SCALAR,
+        // Non-diagnostic triage indicators (Low / Normal / High / ""). Optional
+        // so drafts saved before indicators existed still open cleanly.
+        'vitalSignsStatus' => [
+            'bloodPressure' => self::SCALAR,
+            'pulse' => self::SCALAR,
+            'spo2' => self::SCALAR,
+            'temp' => self::SCALAR,
+            'fbs' => self::SCALAR,
+        ],
         'followUpStatus' => self::SCALAR,
         'followUpDate' => self::SCALAR,
         'followUpTime' => self::SCALAR,
@@ -852,6 +861,12 @@ class HealthRecordDraftPayloadService
             'payload.formStep' => ['nullable', 'string', 'max:100'],
             'payload.nextScreen' => ['nullable', 'in:next,outcome,monitoring'],
             'payload.physicalExam' => ['nullable', 'string'],
+            'payload.vitalSignsStatus' => ['nullable', 'array'],
+            'payload.vitalSignsStatus.bloodPressure' => ['nullable', 'string', Rule::in(['', ...VitalSigns::STATUS_VALUES])],
+            'payload.vitalSignsStatus.pulse' => ['nullable', 'string', Rule::in(['', ...VitalSigns::STATUS_VALUES])],
+            'payload.vitalSignsStatus.spo2' => ['nullable', 'string', Rule::in(['', ...VitalSigns::SPO2_STATUS_VALUES])],
+            'payload.vitalSignsStatus.temp' => ['nullable', 'string', Rule::in(['', ...VitalSigns::STATUS_VALUES])],
+            'payload.vitalSignsStatus.fbs' => ['nullable', 'string', Rule::in(['', ...VitalSigns::STATUS_VALUES])],
             // Incomplete entries are valid drafts. Finalization applies the
             // required name/result rules; sanitization remains strict here.
             'payload.laboratoryTests' => ['nullable', 'array', 'max:50'],

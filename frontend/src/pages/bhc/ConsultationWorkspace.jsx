@@ -313,9 +313,12 @@ import {
   EMPTY_VITALS_REMINDER,
   VITAL_ERROR_KEYS,
   areVitalSignsBlank,
+  getVitalSignsStatus,
   mergeVitalFieldErrors,
+  restoreDraftVitalSigns,
   vitalSignsErrors,
 } from "../../utils/vitalSigns";
+import { VitalStatusRow } from "../../components/features/health-records/VitalStatusBadge";
 import {
   adoptConsultationUuid,
   ensureConsultationUuid,
@@ -737,9 +740,13 @@ export default function ConsultationWorkspace() {
   const [spo2, setSpo2] = useState("");
   const [weight, setWeight] = useState("");
   const [height, setHeight] = useState("");
-  // Optional extra measurement. Recorded only - nothing reads it to flag,
-  // suggest or alert.
+  // Optional extra measurement. Screening status (Low/Normal/High) is display-only
+  // triage feedback; formal diagnosis remains with the physician.
   const [fbs, setFbs] = useState("");
+  const vitalSignsStatus = useMemo(
+    () => getVitalSignsStatus({ systolicBp, diastolicBp, pulse, spo2, temp, fbs }),
+    [systolicBp, diastolicBp, pulse, spo2, temp, fbs],
+  );
 
   // Step 3 next actions: { bhcFollowUp, referToRhu, serviceReferrals }.
   // Multiple-issue coverage is derived from named referral sources.
@@ -1507,6 +1514,7 @@ export default function ConsultationWorkspace() {
       weight,
       height,
       fbs,
+      vitalSignsStatus,
       followUpStatus,
       followUpDate,
       followUpTime,
@@ -1851,14 +1859,15 @@ export default function ConsultationWorkspace() {
     }));
     setAttendingStaff(payload.attendingStaff || currentUserName);
     setConsultationNotes(payload.consultationNotes || "");
-    setSystolicBp(payload.systolicBp || "");
-    setDiastolicBp(payload.diastolicBp || "");
-    setTemp(payload.temp || "");
-    setPulse(payload.pulse || "");
-    setSpo2(payload.spo2 || "");
-    setWeight(payload.weight || "");
-    setHeight(payload.height || "");
-    setFbs(payload.fbs === undefined || payload.fbs === null ? "" : String(payload.fbs));
+    const restoredVitals = restoreDraftVitalSigns(payload);
+    setSystolicBp(restoredVitals.systolicBp);
+    setDiastolicBp(restoredVitals.diastolicBp);
+    setTemp(restoredVitals.temp);
+    setPulse(restoredVitals.pulse);
+    setSpo2(restoredVitals.spo2);
+    setWeight(restoredVitals.weight);
+    setHeight(restoredVitals.height);
+    setFbs(restoredVitals.fbs);
     setFollowUpSchedules(restoreSelectedServiceSchedules(payload.followUpSchedules, restoredPrograms, {
       bhcFollowUp: payload.carePlan?.bhcFollowUp === true,
       date: payload.followUpDate,
@@ -5019,17 +5028,18 @@ export default function ConsultationWorkspace() {
                       name="bloodPressure"
                       systolic={systolicBp}
                       diastolic={diastolicBp}
+                      status={vitalSignsStatus.bloodPressure}
                       error={validationErrors.bloodPressure || validationErrors.systolicBp || validationErrors.diastolicBp}
                       onSystolicChange={(value) => changeVital("systolicBp", value, setSystolicBp)}
                       onDiastolicChange={(value) => changeVital("diastolicBp", value, setDiastolicBp)}
                       onSystolicBlur={() => blurVital("systolicBp")}
                       onDiastolicBlur={() => blurVital("diastolicBp")}
                     />
-                    <FieldInput label="Pulse Rate" name="pulse" error={validationErrors.pulse} type="number" value={pulse} onChange={event => changeVital("pulse", event.target.value, setPulse)} onBlur={() => blurVital("pulse")} placeholder="bpm" />
-                    <FieldInput label="SpO₂" name="spo2" error={validationErrors.spo2} type="number" value={spo2} onChange={event => changeVital("spo2", event.target.value, setSpo2)} onBlur={() => blurVital("spo2")} placeholder="%" />
+                    <FieldInput label="Pulse Rate" name="pulse" status={vitalSignsStatus.pulse} showStatus error={validationErrors.pulse} type="number" value={pulse} onChange={event => changeVital("pulse", event.target.value, setPulse)} onBlur={() => blurVital("pulse")} placeholder="bpm" />
+                    <FieldInput label="SpO₂" name="spo2" status={vitalSignsStatus.spo2} showStatus error={validationErrors.spo2} type="number" value={spo2} onChange={event => changeVital("spo2", event.target.value, setSpo2)} onBlur={() => blurVital("spo2")} placeholder="%" />
                     <FieldInput label="Weight" name="weight" error={validationErrors.weight} type="number" value={weight} onChange={event => changeVital("weight", event.target.value, setWeight)} onBlur={() => blurVital("weight")} placeholder="kg" />
                     <FieldInput label="Height" name="height" error={validationErrors.height} type="number" value={height} onChange={event => changeVital("height", event.target.value, setHeight)} onBlur={() => blurVital("height")} placeholder="cm" />
-                    <FieldInput label="Temperature" name="temp" error={validationErrors.temp} value={temp} onChange={event => changeVital("temp", event.target.value, setTemp)} onBlur={() => blurVital("temp")} placeholder="°C" />
+                    <FieldInput label="Temperature" name="temp" status={vitalSignsStatus.temp} showStatus error={validationErrors.temp} value={temp} onChange={event => changeVital("temp", event.target.value, setTemp)} onBlur={() => blurVital("temp")} placeholder="°C" />
                     {shouldShowBmiDisplay(selectedPatient, dateOfVisit) && (
                       <BmiOutputField weight={weight} height={height} />
                     )}
@@ -5040,7 +5050,7 @@ export default function ConsultationWorkspace() {
                   <div className="mt-4">
                     <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[#374151]">Additional Measurements</p>
                     <div className="grid gap-4 @xl:grid-cols-2 @3xl:grid-cols-3">
-                      <FieldInput label="Fasting Blood Sugar (FBS) (mg/dL)" name="fbs" data-field="vital_signs.fbs" error={validationErrors["vital_signs.fbs"] || validationErrors.fbs} type="number" inputMode="decimal" min={0} max={1000} step="any" value={fbs} onChange={event => changeVital("fbs", event.target.value, setFbs)} onBlur={() => blurVital("fbs")} placeholder="mg/dL" />
+                      <FieldInput label="Fasting Blood Sugar (FBS) (mg/dL)" name="fbs" status={vitalSignsStatus.fbs} showStatus data-field="vital_signs.fbs" error={validationErrors["vital_signs.fbs"] || validationErrors.fbs} type="number" inputMode="decimal" min={0} max={1000} step="any" value={fbs} onChange={event => changeVital("fbs", event.target.value, setFbs)} onBlur={() => blurVital("fbs")} placeholder="mg/dL" />
                     </div>
                   </div>
                 </div>
@@ -5387,6 +5397,8 @@ function FieldInput({
   label,
   required,
   error,
+  status = "",
+  showStatus = false,
   className = "",
   wrapperClassName = "",
   ...props
@@ -5405,6 +5417,7 @@ function FieldInput({
         aria-invalid={Boolean(error)}
         className={`h-9 w-full rounded-none border px-3 text-sm text-[#111827] outline-none transition-colors duration-150 placeholder:text-[#9CA3AF] disabled:cursor-not-allowed disabled:opacity-60 ${inputClass} ${className}`}
       />
+      {showStatus && <VitalStatusRow status={status} label={label} />}
       {error && (
         <p className="mt-1 text-[11px] font-medium text-[#DC2626]">{error}</p>
       )}
@@ -5486,6 +5499,7 @@ function BpInputGroup({
   onDiastolicBlur,
   required = false,
   error = "",
+  status = "",
   name,
 }) {
   const inputClass = error
@@ -5522,10 +5536,13 @@ function BpInputGroup({
           className={`h-9 w-full rounded-none border px-3 text-sm text-[#111827] outline-none transition-colors duration-150 placeholder:text-[#9CA3AF] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${inputClass}`}
         />
       </div>
-      {error ? (
-        <p className="mt-1 text-[11px] font-medium text-[#DC2626]">{error}</p>
-      ) : (
-        <p className="mt-1 text-[9px] text-[#BFBFBF]">Systolic / Diastolic</p>
+      <VitalStatusRow
+        status={status}
+        label="Blood Pressure"
+        caption="Systolic / Diastolic"
+      />
+      {error && (
+        <span className="mt-1 block text-[11px] font-medium text-[#DC2626]">{error}</span>
       )}
     </div>
   );
