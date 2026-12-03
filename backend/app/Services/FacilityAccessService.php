@@ -72,7 +72,8 @@ class FacilityAccessService
         return $query->where(function (Builder $query) use ($user): void {
             $query->where('rural_health_unit_id', $user->rural_health_unit_id)
                 ->orWhereHas('referrals', fn (Builder $referrals) => $referrals
-                    ->where('rural_health_unit_id', $user->rural_health_unit_id));
+                    ->where('rural_health_unit_id', $user->rural_health_unit_id)
+                    ->whereIn('status', Referral::RECEIVED_OR_LATER_STATUSES));
         });
     }
 
@@ -323,6 +324,7 @@ class FacilityAccessService
             $user->rural_health_unit_id
         ) || $patient->referrals()
             ->where('rural_health_unit_id', $user->rural_health_unit_id)
+            ->whereIn('status', Referral::RECEIVED_OR_LATER_STATUSES)
             ->exists()
             || RhuVisitQueueEntry::query()
                 ->active()

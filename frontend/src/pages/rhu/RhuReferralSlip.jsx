@@ -27,7 +27,7 @@ export default function RhuReferralSlip() {
   const canViewHistory = (user?.permissions || []).includes("clinical.history");
   const { patientId, referralId } = useParams();
   const backPath = rhuPatientReferralsPath(patientId);
-  const { patient, referral, record, loading, unauthorized, missing, loadError, retry, retrying } =
+  const { patient, referral, record, loading, unauthorized, unreceived, missing, loadError, retry, retrying } =
     useRhuReferralSlipData({ patientId, referralId });
 
   if (!canViewHistory) {
@@ -60,6 +60,16 @@ export default function RhuReferralSlip() {
     return (
       <Shell>
         <ConnectionErrorState fullPage onRetry={retry} retrying={retrying} variant={errorStateVariant(loadError)} />
+      </Shell>
+    );
+  }
+
+  if (unreceived) {
+    return (
+      <Shell>
+        <p className="rounded-xl border border-neutral-200 bg-white p-8 text-sm text-neutral-600 shadow-card">
+          This referral must be marked as Received at Patient Intake before referral details can be viewed.
+        </p>
       </Shell>
     );
   }

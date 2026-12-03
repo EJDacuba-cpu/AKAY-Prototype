@@ -20,7 +20,7 @@ class IncomingReferralController extends Controller
     {
         $query = $this->facilityAccess
             ->scopeReferrals(Referral::query(), $request->user())
-            ->with(['patient', 'healthRecord', 'barangayHealthCenter', 'feedback']);
+            ->with(['patient', 'barangayHealthCenter']);
 
         if ($request->query('status')) {
             $query->where('status', $request->query('status'));
@@ -28,7 +28,7 @@ class IncomingReferralController extends Controller
 
         $page = $query->latest()->paginate($request->integer('per_page', 25));
         $page->setCollection(
-            $this->linkedRecordRedactor->redactMany($page->getCollection(), $request->user())
+            $this->linkedRecordRedactor->redactIntakeMany($page->getCollection(), $request->user())
         );
 
         return response()->json(['data' => $page]);

@@ -88,6 +88,13 @@ class ReferralController extends Controller
             }
         }
 
+        if ($request->filled('patient_id')) {
+            $query->where('patient_id', (int) $request->query('patient_id'));
+            if ($request->user()->isRhu()) {
+                $query->whereIn('status', Referral::RECEIVED_OR_LATER_STATUSES);
+            }
+        }
+
         if ($search = $request->query('search')) {
             $query->where(fn ($q) => $q
                 ->where('tracking_id', 'like', "%{$search}%")
@@ -189,7 +196,11 @@ class ReferralController extends Controller
             return response()->json(['data' => $this->stripQrSecrets($data)]);
         }
 
-        $referral->load(['patient', 'healthRecord', 'updates.user', 'feedback', 'barangayHealthCenter', 'ruralHealthUnit']);
+        $relations = ['patient', 'barangayHealthCenter', 'ruralHealthUnit'];
+        if (! $request->user()->isRhu() || $referral->isReceivedOrCompleted()) {
+            array_push($relations, 'healthRecord', 'updates.user', 'feedback');
+        }
+        $referral->load($relations);
 
         return response()->json([
             'data' => $this->linkedRecordRedactor->redact($referral, $request->user()),

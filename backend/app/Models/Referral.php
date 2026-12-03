@@ -23,6 +23,12 @@ class Referral extends Model
         self::STATUS_COMPLETED,
     ];
 
+    public const RECEIVED_OR_LATER_STATUSES = [
+        self::STATUS_RECEIVED,
+        self::STATUS_FOR_MONITORING,
+        self::STATUS_COMPLETED,
+    ];
+
     // URG-01..URG-06: attention is a workflow handling hint, never a clinical
     // or triage classification (URG-04, SFT-01). The retired four-value scheme
     // (Low/Normal/Urgent/Emergency) is replaced outright, not mapped forward.
@@ -128,5 +134,13 @@ class Referral extends Model
             'completed', 'complete', 'done' => self::STATUS_COMPLETED,
             default => null,
         };
+    }
+
+    public function isReceivedOrCompleted(): bool
+    {
+        return in_array(self::normalizeWorkflowStatus($this->status), [
+            self::STATUS_RECEIVED,
+            self::STATUS_COMPLETED,
+        ], true);
     }
 }

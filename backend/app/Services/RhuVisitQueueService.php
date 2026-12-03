@@ -75,9 +75,11 @@ class RhuVisitQueueService
         }
 
         $patient = Patient::findOrFail($patientId);
-        if (! $this->facilityAccess->canAccessPatient($user, $patient)) {
+        if ($referralId !== null) {
+            $this->authorizeCheckInReferral($user, $patient, $referralId);
+        } elseif (! $this->facilityAccess->canAccessPatient($user, $patient)) {
             abort_unless(
-                $referralId === null && $this->facilityAccess->isCatchmentBhcPatient($user, $patient),
+                $this->facilityAccess->scopeRhuWalkInPatients(Patient::query(), $user)->whereKey($patient->id)->exists(),
                 403,
                 self::DENIED_MESSAGE
             );
@@ -88,11 +90,9 @@ class RhuVisitQueueService
             ]);
         }
 
-        $source = RhuVisitQueueEntry::SOURCE_WALK_IN;
-        if ($referralId !== null) {
-            $this->authorizeCheckInReferral($user, $patient, $referralId);
-            $source = RhuVisitQueueEntry::SOURCE_REFERRAL;
-        }
+        $source = $referralId !== null
+            ? RhuVisitQueueEntry::SOURCE_REFERRAL
+            : RhuVisitQueueEntry::SOURCE_WALK_IN;
 
         $existing = $this->resolveExisting($rhuId, $key, $patient->id, $referralId, $source);
         if ($existing !== null) {

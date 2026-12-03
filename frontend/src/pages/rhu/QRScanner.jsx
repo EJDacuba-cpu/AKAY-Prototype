@@ -718,7 +718,7 @@ function ResultsPanel({
             <ResultRow label="Tracking ID" value={referral.trackingId} mono />
             <ResultRow label="Referring BHC/HCI" value={getReferringHci(referral)} />
             <ResultRow label="Destination RHU" value={getDestinationFacility(referral)} />
-            {!referral.summaryOnly && (
+            {!referral.summaryOnly && alreadyCheckedIn && (
               <>
                 <ResultRow label="Referral Category" value={getReferralCategory(referral)} />
                 <ResultRow

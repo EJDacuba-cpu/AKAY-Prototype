@@ -112,3 +112,20 @@ test("missing nested slip clinical keeps the referral readable", () => {
   assert.equal(Boolean(result.loadError), false);
   client.clear();
 });
+
+test("pending and no-show referrals hide slip clinical content until marked Received", () => {
+  for (const status of ["Pending", "No-Show"]) {
+    const html = render({ status });
+    assert.doesNotMatch(html, /Original BHC complaint|BHC history|Clinic findings/);
+    assert.match(html, /must be marked as Received at Patient Intake/);
+
+    const client = clientFor({ status });
+    let result;
+    function Probe() { result = useSlip({ patientId: "7", referralId: "9" }); return null; }
+    renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Probe)));
+    assert.equal(result.unreceived, true);
+    assert.equal(result.referral, null);
+    assert.equal(result.record, null);
+    client.clear();
+  }
+});

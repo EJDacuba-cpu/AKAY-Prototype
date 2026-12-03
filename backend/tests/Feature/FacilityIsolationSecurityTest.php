@@ -287,24 +287,92 @@ class FacilityIsolationSecurityTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_rhu_staff_can_view_patient_through_addressed_referral(): void
+    public function test_rhu_staff_cannot_view_patient_or_clinical_slip_until_referral_is_received(): void
     {
+        $this->actingAs($this->rhuStaffA, 'sanctum')
+            ->getJson("/api/patients/{$this->patientA->id}")
+            ->assertForbidden();
+
+        $pendingReferral = $this->actingAs($this->rhuStaffA, 'sanctum')
+            ->getJson("/api/referrals/{$this->referralA->id}")
+            ->assertOk();
+        $this->assertArrayNotHasKey('reason_for_referral', $pendingReferral->json('data'));
+        $this->assertArrayNotHasKey('health_record', $pendingReferral->json('data'));
+
+        $this->referralA->update(['status' => Referral::STATUS_RECEIVED]);
+
         $this->actingAs($this->rhuStaffA, 'sanctum')
             ->getJson("/api/patients/{$this->patientA->id}")
             ->assertOk()
             ->assertJsonPath('data.id', $this->patientA->id)
             ->assertJsonPath('data.referrals.0.id', $this->referralA->id);
+
+        $this->actingAs($this->rhuStaffA, 'sanctum')
+            ->getJson("/api/referrals/{$this->referralA->id}")
+            ->assertOk()
+            ->assertJsonPath('data.reason_for_referral', 'Security test referral.')
+            ->assertJsonPath('data.health_record.id', $this->recordA->id);
     }
 
-    public function test_rhu_patient_list_includes_patient_from_addressed_referral(): void
+    public function test_rhu_patient_list_excludes_pending_referral_until_received(): void
     {
-        $response = $this->actingAs($this->rhuStaffA, 'sanctum')
-            ->getJson('/api/patients')
-            ->assertOk();
+        $pendingIds = collect(
+            $this->actingAs($this->rhuStaffA, 'sanctum')
+                ->getJson('/api/patients')
+                ->assertOk()
+                ->json('data.data')
+        )->pluck('id');
+        $this->assertFalse($pendingIds->contains($this->patientA->id));
+        $this->assertFalse($pendingIds->contains($this->patientB->id));
 
-        $ids = collect($response->json('data.data'))->pluck('id');
-        $this->assertTrue($ids->contains($this->patientA->id));
-        $this->assertFalse($ids->contains($this->patientB->id));
+        $this->referralA->update(['status' => Referral::STATUS_RECEIVED]);
+
+        $receivedIds = collect(
+            $this->actingAs($this->rhuStaffA, 'sanctum')
+                ->getJson('/api/patients')
+                ->assertOk()
+                ->json('data.data')
+        )->pluck('id');
+        $this->assertTrue($receivedIds->contains($this->patientA->id));
+        $this->assertFalse($receivedIds->contains($this->patientB->id));
+    }
+
+    public function test_existing_rhu_patient_hides_new_pending_referrals_and_intake_strips_clinical_fields(): void
+    {
+        $this->patientA->update(['rural_health_unit_id' => $this->rhuA->id]);
+
+        $this->actingAs($this->rhuStaffA, 'sanctum')
+            ->getJson("/api/patients/{$this->patientA->id}")
+            ->assertOk()
+            ->assertJsonCount(0, 'data.referrals')
+            ->assertJsonPath('data.referrals_count', 0);
+
+        $this->actingAs($this->rhuStaffA, 'sanctum')
+            ->getJson("/api/referrals?patient_id={$this->patientA->id}")
+            ->assertOk()
+            ->assertJsonCount(0, 'data.data');
+
+        $incoming = $this->actingAs($this->rhuStaffA, 'sanctum')
+            ->getJson('/api/incoming-referrals')
+            ->assertOk();
+        $this->assertSame($this->referralA->id, $incoming->json('data.data.0.id'));
+        $this->assertArrayNotHasKey('reason_for_referral', $incoming->json('data.data.0'));
+        $this->assertArrayNotHasKey('health_record', $incoming->json('data.data.0'));
+        $this->assertArrayNotHasKey('medical_background', $incoming->json('data.data.0.patient') ?? []);
+
+        $this->referralA->update(['status' => Referral::STATUS_RECEIVED]);
+
+        $this->actingAs($this->rhuStaffA, 'sanctum')
+            ->getJson("/api/patients/{$this->patientA->id}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.referrals')
+            ->assertJsonPath('data.referrals.0.id', $this->referralA->id);
+
+        $this->actingAs($this->rhuStaffA, 'sanctum')
+            ->getJson("/api/referrals?patient_id={$this->patientA->id}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.data')
+            ->assertJsonPath('data.data.0.id', $this->referralA->id);
     }
 
     public function test_rhu_staff_cannot_update_referred_patient_until_owned(): void
