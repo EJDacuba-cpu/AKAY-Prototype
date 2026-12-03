@@ -49,6 +49,7 @@ import {
 import { errorStateVariant } from "../../utils/errorStateVariant";
 import { registrationErrors } from "../../utils/householdData";
 import { canModifyRhuPatient } from "../../utils/rhuPatientAccess";
+import { isReferralAlreadyReceived } from "../../utils/referralArrivalWorkspace";
 import { reviewReferralSlipPath } from "../../utils/rhuVisitRoutes";
 
 const PROFILE_CONTENT_CLASS = "patient-profile-content p-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:p-4";
@@ -137,7 +138,10 @@ function LiveRHUPatientDetails() {
     [recordsData],
   );
   const referrals = useMemo(
-    () => [...(Array.isArray(referralsData) ? referralsData : [])].sort(sortByDateDesc),
+    () =>
+      [...(Array.isArray(referralsData) ? referralsData : [])]
+        .filter((referral) => isReferralAlreadyReceived(referral?.status))
+        .sort(sortByDateDesc),
     [referralsData],
   );
   const { ordered: patientFollowUps, open: activeFollowUps } = useMemo(

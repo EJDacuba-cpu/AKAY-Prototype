@@ -3,6 +3,7 @@ import { getReferralById } from "../services/referrals";
 import { getRhuPatientProfileQueries } from "../services/patientProfileQueries";
 import { getCurrentUser } from "../utils/auth";
 import { queryKeys } from "../utils/queryKeys";
+import { isReferralAlreadyReceived } from "../utils/referralArrivalWorkspace";
 import {
   isNumericReferralId,
   linkedReferralRecord,
@@ -25,9 +26,11 @@ export default function useRhuReferralSlipData({ patientId, referralId, enabled 
     retry: false,
   });
   const candidates = [referralQuery.data, pickReferral(listQuery.data, referralId)];
-  const referral = active
+  const matched = active
     ? candidates.find((candidate) => referralBelongsToPatient(candidate, patientId)) || null
     : null;
+  const unreceived = Boolean(matched && !isReferralAlreadyReceived(matched.status));
+  const referral = matched && !unreceived ? matched : null;
   // Slip clinical fields come from the redacted nested health_record on the referral.
   // Do not open the BHC Clinic Ledger via GET /health-records/{id}.
   const record = active && !referral ? null : linkedReferralRecord(referral, []);
@@ -35,9 +38,9 @@ export default function useRhuReferralSlipData({ patientId, referralId, enabled 
   const unauthorized = !canViewHistory || errors.some((error) => [401, 403].includes(Number(error?.status)));
   const loading = active && (
     (patientQuery.isPending && !patientQuery.data) ||
-    ((listQuery.isPending || (fetchById && referralQuery.isPending)) && !referral)
+    ((listQuery.isPending || (fetchById && referralQuery.isPending)) && !matched)
   );
-  const loadError = active && !unauthorized && !referral && (patientQuery.error || listQuery.error || referralQuery.error);
+  const loadError = active && !unauthorized && !matched && (patientQuery.error || listQuery.error || referralQuery.error);
 
   function retry() {
     if (!active) return;
@@ -58,7 +61,8 @@ export default function useRhuReferralSlipData({ patientId, referralId, enabled 
     record: active && !unauthorized && referral ? record : null,
     loading,
     unauthorized,
-    missing: active && !referral && !loading && !unauthorized && !loadError,
+    unreceived: active && !unauthorized && unreceived,
+    missing: active && !referral && !unreceived && !loading && !unauthorized && !loadError,
     loadError,
     retry,
     retrying,

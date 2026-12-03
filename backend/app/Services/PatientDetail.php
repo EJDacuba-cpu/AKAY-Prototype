@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Patient;
+use App\Models\Referral;
 use App\Models\User;
 
 /**
@@ -21,6 +22,7 @@ class PatientDetail
                 ->scopePatientHealthRecords($query, $user),
             'referrals' => fn ($query) => $this->facilityAccess
                 ->scopeReferrals($query, $user)
+                ->when($user->isRhu(), fn ($referrals) => $referrals->whereIn('status', Referral::RECEIVED_OR_LATER_STATUSES))
                 ->with('feedback'),
             'mother' => fn ($query) => $this->facilityAccess
                 ->scopePatients($query, $user)->select(PatientIdentity::PARENT_COLUMNS),
@@ -31,7 +33,8 @@ class PatientDetail
             'healthRecords' => fn ($query) => $this->facilityAccess
                 ->scopePatientHealthRecords($query, $user),
             'referrals' => fn ($query) => $this->facilityAccess
-                ->scopeReferrals($query, $user),
+                ->scopeReferrals($query, $user)
+                ->when($user->isRhu(), fn ($referrals) => $referrals->whereIn('status', Referral::RECEIVED_OR_LATER_STATUSES)),
         ]);
 
         $serial = trim((string) $patient->family_serial_number);

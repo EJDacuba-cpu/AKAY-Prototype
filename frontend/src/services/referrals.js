@@ -31,10 +31,13 @@ export function isReferralWorkflowConflict(error = {}) {
 export async function refreshReferralWorkflowData(queryClient, trackingId = "") {
   const invalidations = [
     queryClient.invalidateQueries({ queryKey: queryKeys.referrals("bhc") }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.referrals("rhu") }),
     queryClient.invalidateQueries({ queryKey: queryKeys.incomingReferrals("rhu") }),
     queryClient.invalidateQueries({ queryKey: queryKeys.dashboardSummary("bhc") }),
     queryClient.invalidateQueries({ queryKey: queryKeys.dashboardSummary("rhu") }),
     queryClient.invalidateQueries({ queryKey: queryKeys.patients("rhu") }),
+    queryClient.invalidateQueries({ queryKey: ["patient-details", "rhu"] }),
+    queryClient.invalidateQueries({ queryKey: ["referral-details", "rhu"] }),
     queryClient.invalidateQueries({ queryKey: queryKeys.rhuVisits() }),
   ];
 
@@ -324,7 +327,7 @@ export async function getReferralArrivalWorkspace(routeParam) {
 
 export async function getReferralsByPatient(patient) {
   const patientId = patient?.id || patient?.patientId || patient;
-  const referrals = await listReferrals();
+  const referrals = await listReferrals(patientId ? { patient_id: patientId } : {});
   return referrals.filter((referral) => String(referral.patientId) === String(patientId));
 }
 
