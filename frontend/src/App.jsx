@@ -67,6 +67,7 @@ import WaitingReferralDetails from "./pages/bhc/WaitingReferralDetails";
 import ReferralDetails from "./pages/bhc/ReferralDetails";
 import MedicineAvailability from "./pages/bhc/MedicineAvailability";
 import MedicineDetailsPage from "./pages/shared/MedicineDetailsPage";
+import ForEncodingPage from "./pages/shared/ForEncodingPage";
 import BHCReports from "./pages/bhc/BHCReports";
 import PatientDetails from "./pages/bhc/PatientDetails";
 import { EditPatientRegistration } from "./pages/bhc/AddPatient";
@@ -648,6 +649,14 @@ export default function App() {
         }
       />
       <Route
+        path="/bhc/for-encoding"
+        element={
+          <ProtectedPage allowedRole="bhc" module="paperEncoding">
+            <ForEncodingPage role="bhc" />
+          </ProtectedPage>
+        }
+      />
+      <Route
         path="/bhc/follow-ups/:taskId"
         element={
           <ProtectedPage allowedRole="bhc" module="history">
@@ -835,6 +844,14 @@ export default function App() {
         element={
           <ProtectedPage allowedRole="rhu" module="followups">
             <FollowUps role="rhu" />
+          </ProtectedPage>
+        }
+      />
+      <Route
+        path="/rhu/for-encoding"
+        element={
+          <ProtectedPage allowedRole="rhu" module="paperEncoding">
+            <ForEncodingPage role="rhu" />
           </ProtectedPage>
         }
       />

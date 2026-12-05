@@ -21,6 +21,7 @@ import LockedPlaceholder from "../../components/common/access/LockedPlaceholder"
 import { PageStateWrapper, RefreshingIndicator } from "../../components/common";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
 import PatientVisitActivityChart from "../../components/features/rhu-dashboard/PatientVisitActivityChart";
+import ForEncodingDashboardCard from "../../components/features/paper-intakes/ForEncodingDashboardCard";
 import useAccess from "../../hooks/useAccess";
 import { useRhuProviders } from "../../hooks/useDoctorAvailability";
 import { getIncomingReferrals, getReferrals } from "../../services/referrals";
@@ -298,6 +299,8 @@ export default function RHUDashboard() {
               <button type="button" className="font-semibold text-brand-700 hover:underline disabled:opacity-60" onClick={() => queries.forEach((query) => query.refetch())} disabled={isFetching}>Retry</button>
             </p>
           ) : null}
+
+          <ForEncodingDashboardCard role="rhu" />
 
           <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
             <div className="lg:col-span-5">

@@ -25,6 +25,10 @@ class EnforceActionPermissions
             str_contains($path, '/bhc/dashboard') => null,
             // Either consultations.encode or clinical.history; the controller checks.
             str_contains($path, '/care-overview') => null,
+            // Paper intake endpoints enforce role/facility/state permissions in PaperIntakeService
+            // (encode/finalize for active worklist & mutations, clinical.history for finalized source docs,
+            // reports.view/clinical.history/encode for summary counts).
+            str_contains($path, '/paper-intakes') => null,
             str_contains($path, '/catchment-bhcs') => (
                 ActionPermissions::allows($request->user(), 'consultations.encode')
                 || ActionPermissions::allows($request->user(), 'consultations.finalize')

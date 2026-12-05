@@ -285,15 +285,19 @@ class RhuVisitQueueService
     }
 
     /**
-     * The visit that owns this RHU ITR: in consultation, same patient and uuid.
+     * The visit that owns this RHU ITR: in consultation (or captured for paper encoding),
+     * same patient and uuid.
      */
     public function authorizeInConsultation(User $user, int $entryId, int $patientId, ?string $consultationUuid): RhuVisitQueueEntry
     {
         $this->authorizeRhuUser($user);
         $entry = $this->find($user, $entryId);
+        $inConsultation = $entry->status === RhuVisitQueueEntry::STATUS_IN_CONSULTATION
+            && $entry->closed_at === null;
+        $awaitingEncoding = $entry->isAwaitingEncoding();
+
         if ((int) $entry->patient_id !== $patientId
-            || $entry->status !== RhuVisitQueueEntry::STATUS_IN_CONSULTATION
-            || $entry->closed_at !== null
+            || (! $inConsultation && ! $awaitingEncoding)
             || ! filled($entry->consultation_uuid)) {
             throw new RhuVisitStateException(
                 'VISIT_NOT_IN_CONSULTATION',
@@ -311,6 +315,148 @@ class RhuVisitQueueService
     }
 
     /**
+     * Transitions an existing RHU visit (or creates a new non-blocking queue row)
+     * into `awaiting_encoding` with `closed_at` set so the live waiting queue clears
+     * and the patient can check in again on a later day before encoding finishes.
+     */
+    public function captureForPaperEncoding(
+        User $user,
+        Patient $patient,
+        ?int $entryId,
+        ?int $referralId,
+        string $consultationUuid
+    ): RhuVisitQueueEntry {
+        $rhuId = $this->authorizeRhuUser($user);
+
+        return DB::transaction(function () use ($user, $rhuId, $patient, $entryId, $referralId, $consultationUuid): RhuVisitQueueEntry {
+            if ($entryId !== null) {
+                $entry = $this->lockedVisit($user, $entryId);
+                if ((int) $entry->patient_id !== (int) $patient->id) {
+                    throw ValidationException::withMessages([
+                        'rhu_visit_id' => ['This visit does not belong to the selected patient.'],
+                    ]);
+                }
+                if ($entry->closed_at !== null || $entry->status === RhuVisitQueueEntry::STATUS_CLOSED) {
+                    throw new RhuVisitStateException(
+                        'VISIT_CLOSED',
+                        'A closed visit cannot be captured for paper encoding.',
+                        $entry->id
+                    );
+                }
+                if ($entry->status === RhuVisitQueueEntry::STATUS_IN_CONSULTATION && filled($entry->consultation_uuid)) {
+                    $hasActiveWork = HealthRecordDraft::where('consultation_uuid', $entry->consultation_uuid)
+                        ->where('status', HealthRecordDraft::STATUS_ACTIVE)
+                        ->exists()
+                        || HealthRecord::where('consultation_uuid', $entry->consultation_uuid)->exists();
+                    if ($hasActiveWork) {
+                        throw new RhuVisitStateException(
+                            'CONSULTATION_ALREADY_STARTED',
+                            'This visit already has an active consultation draft or finalized record.',
+                            $entry->id
+                        );
+                    }
+                }
+
+                $uuid = filled($entry->consultation_uuid) ? (string) $entry->consultation_uuid : $consultationUuid;
+                $entry->update([
+                    'status' => RhuVisitQueueEntry::STATUS_AWAITING_ENCODING,
+                    'closed_at' => now(),
+                    'closed_by' => $user->id,
+                    'close_reason' => RhuVisitQueueEntry::CLOSE_REASON_CAPTURED_FOR_ENCODING,
+                    'close_note' => null,
+                    'consultation_uuid' => $uuid,
+                ]);
+
+                AuditLog::create([
+                    'user_id' => $user->id,
+                    'action' => 'visit_captured_for_encoding',
+                    'module' => 'rhu_visit_queue',
+                    'description' => "Captured paper form for visit {$entry->id}; moved off live queue awaiting encoding.",
+                ]);
+
+                return $entry->fresh();
+            }
+
+            // Batch capture without an existing queue row: link an eligible Received referral if requested/available.
+            $resolvedReferralId = $referralId;
+            if ($resolvedReferralId !== null) {
+                $this->authorizeCheckInReferral($user, $patient, $resolvedReferralId);
+            } else {
+                $resolvedReferralId = $this->eligibleReturnReferralId($rhuId, (int) $patient->id);
+                if ($resolvedReferralId !== null) {
+                    $this->authorizeCheckInReferral($user, $patient, $resolvedReferralId);
+                }
+            }
+
+            $source = $resolvedReferralId !== null
+                ? RhuVisitQueueEntry::SOURCE_REFERRAL
+                : RhuVisitQueueEntry::SOURCE_WALK_IN;
+
+            $entry = RhuVisitQueueEntry::create([
+                'rural_health_unit_id' => $rhuId,
+                'patient_id' => $patient->id,
+                'referral_id' => $resolvedReferralId,
+                'source' => $source,
+                'status' => RhuVisitQueueEntry::STATUS_AWAITING_ENCODING,
+                'checked_in_at' => now(),
+                'closed_at' => now(),
+                'checked_in_by' => $user->id,
+                'closed_by' => $user->id,
+                'close_reason' => RhuVisitQueueEntry::CLOSE_REASON_CAPTURED_FOR_ENCODING,
+                'consultation_uuid' => $consultationUuid,
+                'check_in_key' => 'paper-'.$consultationUuid,
+            ]);
+
+            AuditLog::create([
+                'user_id' => $user->id,
+                'action' => 'visit_captured_for_encoding',
+                'module' => 'rhu_visit_queue',
+                'description' => "Created awaiting-encoding visit {$entry->id} for paper form capture.",
+            ]);
+
+            return $entry->fresh();
+        });
+    }
+
+    public function attachFollowUpsToPaperVisit(User $user, int $entryId, array $followUpTaskIds): void
+    {
+        $this->authorizeRhuUser($user);
+        DB::transaction(function () use ($user, $entryId, $followUpTaskIds): void {
+            $entry = $this->lockedVisit($user, $entryId);
+            if (! $entry->isAwaitingEncoding()) {
+                return;
+            }
+            $entry->update([
+                'continued_follow_up_task_ids' => $this->eligibleFollowUpTaskIds($entry, $followUpTaskIds),
+            ]);
+        });
+    }
+
+    public function voidPaperEncodingVisit(User $user, int $entryId, string $reason): void
+    {
+        if (! $user->isRhu()) {
+            return;
+        }
+        $entry = RhuVisitQueueEntry::query()
+            ->whereKey($entryId)
+            ->where('rural_health_unit_id', $user->rural_health_unit_id)
+            ->lockForUpdate()
+            ->first();
+
+        if ($entry === null || ! $entry->isAwaitingEncoding()) {
+            return;
+        }
+
+        $entry->update([
+            'status' => RhuVisitQueueEntry::STATUS_CLOSED,
+            'closed_at' => $entry->closed_at ?? now(),
+            'closed_by' => $user->id,
+            'close_reason' => RhuVisitQueueEntry::CLOSE_REASON_OTHER,
+            'close_note' => Str::limit('Paper intake voided: '.$reason, self::CLOSE_NOTE_MAX_LENGTH, ''),
+        ]);
+    }
+
+    /**
      * D11: finalizing the health record closes the visit as completed.
      * Safe to call again on an already-completed visit of the same uuid.
      */
@@ -322,14 +468,15 @@ class RhuVisitQueueService
             && strcasecmp((string) $entry->consultation_uuid, $consultationUuid) === 0) {
             return $entry;
         }
-        if ($entry->closed_at !== null || $entry->status === RhuVisitQueueEntry::STATUS_CLOSED) {
+        $awaitingEncoding = $entry->isAwaitingEncoding();
+        if (! $awaitingEncoding && ($entry->closed_at !== null || $entry->status === RhuVisitQueueEntry::STATUS_CLOSED)) {
             throw new RhuVisitStateException(
                 'VISIT_CLOSED',
                 'A closed visit cannot be completed.',
                 $entry->id
             );
         }
-        if ($entry->status !== RhuVisitQueueEntry::STATUS_IN_CONSULTATION
+        if ((! $awaitingEncoding && $entry->status !== RhuVisitQueueEntry::STATUS_IN_CONSULTATION)
             || strcasecmp((string) $entry->consultation_uuid, $consultationUuid) !== 0) {
             throw new RhuVisitStateException(
                 'VISIT_NOT_IN_CONSULTATION',
@@ -340,7 +487,7 @@ class RhuVisitQueueService
 
         $entry->update([
             'status' => RhuVisitQueueEntry::STATUS_CLOSED,
-            'closed_at' => now(),
+            'closed_at' => $entry->closed_at ?? now(),
             'closed_by' => $user->id,
             'close_reason' => RhuVisitQueueEntry::CLOSE_REASON_COMPLETED,
             'close_note' => null,
@@ -367,9 +514,12 @@ class RhuVisitQueueService
             'This action is not allowed for your role.'
         );
         $entry = $this->find($user, $entryId);
-        if ($entry->status !== RhuVisitQueueEntry::STATUS_IN_CONSULTATION
-            || ! filled($entry->consultation_uuid)
-            || $entry->closed_at !== null) {
+        $inConsultation = $entry->status === RhuVisitQueueEntry::STATUS_IN_CONSULTATION
+            && $entry->closed_at === null;
+        $awaitingEncoding = $entry->isAwaitingEncoding();
+
+        if ((! $inConsultation && ! $awaitingEncoding)
+            || ! filled($entry->consultation_uuid)) {
             throw new RhuVisitStateException(
                 'VISIT_NOT_IN_CONSULTATION',
                 'This visit is not in consultation.',

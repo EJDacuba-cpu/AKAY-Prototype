@@ -122,3 +122,8 @@ Artisan::command('form-drafts:prune', function (FormDraftService $drafts) {
     $this->info('Expired recovery payloads removed.');
 })->purpose('Remove expired generic form recovery payloads and keys');
 Schedule::command('form-drafts:prune')->daily()->withoutOverlapping();
+
+Schedule::command('paper-intakes:prune')
+    ->dailyAt(config('paper_intakes.prune_time', '04:15'))
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping(config('paper_intakes.prune_overlap_minutes', 60));

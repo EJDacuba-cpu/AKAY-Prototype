@@ -18,6 +18,9 @@ export function navigationAllowed(user, path = "") {
   ) return true;
   if (/^\/bhc\/families(?:\/|$)/.test(path)) return permissions.includes("families.view");
   if (/^\/rhu\/families(?:\/|$)/.test(path)) return false;
+  if (/^\/(bhc|rhu)\/for-encoding(?:\/|$)/.test(path)) {
+    return permissions.includes("consultations.encode") || permissions.includes("consultations.finalize");
+  }
   if (user?.role === "rhu" && /^\/rhu\/patient-intake(?:\/|$)/.test(path)) {
     return permissions.includes("rhu.intake") || permissions.includes("rhu.manage") || permissions.includes("patients.register");
   }

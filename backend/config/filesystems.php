@@ -55,9 +55,18 @@ return [
             'bucket' => env('AWS_BUCKET'),
             'url' => env('AWS_URL'),
             // Empty selects AWS's regional endpoint; HTTPS overrides support
-            // compatible providers without changing attachment metadata.
+            // compatible providers (Supabase Storage S3, Cloudflare R2) without
+            // changing stored object metadata.
             'endpoint' => env('AWS_ENDPOINT') ?: null,
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            // Keep AWS SDK >= 3.337 compatible with Supabase Storage S3 and R2
+            // endpoints that reject flexible CRC32 checksum headers.
+            'request_checksum_calculation' => 'when_required',
+            'response_checksum_validation' => 'when_required',
+            // Optional local CA bundle for Windows PHP environments lacking curl.cainfo.
+            ...(is_string(env('AKAY_TLS_CA_BUNDLE')) && trim((string) env('AKAY_TLS_CA_BUNDLE')) !== ''
+                ? ['http' => ['verify' => trim((string) env('AKAY_TLS_CA_BUNDLE'))]]
+                : []),
             // Clinical objects are read through authorized backend responses.
             'visibility' => 'private',
             'throw' => true,

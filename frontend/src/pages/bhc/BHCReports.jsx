@@ -11,6 +11,7 @@ import {
 } from "../../components/common";
 import BhcReportCharts from "../../components/features/reports/BhcReportCharts";
 import BhcReportPeriodFilter from "../../components/features/reports/BhcReportPeriodFilter";
+import UnencodedReportsBanner from "../../components/features/paper-intakes/UnencodedReportsBanner";
 import ChildCareTclSection from "../../components/features/reports/ChildCareTclSection";
 import FamilyPlanningTclSection from "../../components/features/reports/FamilyPlanningTclSection";
 import MaternalCareTclSection from "../../components/features/reports/MaternalCareTclSection";
@@ -225,6 +226,8 @@ export default function BHCReports() {
               <RefreshingIndicator label="Updating reports..." />
             </div>
           ) : null}
+
+          <UnencodedReportsBanner role="bhc" period={period} />
 
           <div className="anim-stagger no-print grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {report.cards.map((item) => (

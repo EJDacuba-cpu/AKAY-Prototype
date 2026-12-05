@@ -24,6 +24,7 @@ use App\Services\HealthRecordDraftService;
 use App\Services\HealthRecordIdempotencyService;
 use App\Services\LegacyMonitoringReview;
 use App\Services\MedicineStockService;
+use App\Services\PaperIntakeService;
 use App\Services\PatientBackground;
 use App\Services\PatientConditions;
 use App\Services\ReferralCreationService;
@@ -322,6 +323,12 @@ class HealthRecordController extends Controller
         } elseif (! $rhuItr) {
             $data['rural_health_unit_id'] = $patient->rural_health_unit_id;
         }
+        if (empty($data['date_recorded']) && filled($consultationUuid)) {
+            $linkedPaper = app(PaperIntakeService::class)->findForFinalization(null, $consultationUuid);
+            if ($linkedPaper?->visit_date) {
+                $data['date_recorded'] = $linkedPaper->visit_date->toDateString();
+            }
+        }
         $data['date_recorded'] ??= now();
         $data['tb_assessment_authority'] = app(\App\Services\TbClinicalAuthority::class)
             ->finalizationAttestation($request->user(), $data['diagnoses'] ?? []);
@@ -597,6 +604,13 @@ class HealthRecordController extends Controller
                         $lockedDraft
                     );
                 }
+                app(PaperIntakeService::class)->bindFinalizedRecord(
+                    $request->user(),
+                    $record,
+                    $lockedDraft,
+                    $request,
+                    $auditLogger
+                );
                 if ($visit !== null && filled($record->consultation_uuid)) {
                     app(RhuVisitQueueService::class)->completeConsultation(
                         $request->user(),
@@ -707,6 +721,7 @@ class HealthRecordController extends Controller
             $data['dispensed_medicines'] = $healthRecord->dispensedMedicines()->latest()->get();
             $data['follow_up_episode'] = $episode;
             $data['prescription_prescriber'] = app(\App\Services\PrescriptionClinicalAuthority::class)->printPrescriber($healthRecord);
+            $data['paper_intake'] = app(PaperIntakeService::class)->forHealthRecord($request->user(), $healthRecord);
 
             return response()->json(['data' => $data]);
         }
@@ -721,6 +736,7 @@ class HealthRecordController extends Controller
         ])->toArray();
         $data['follow_up_episode'] = $episode;
         $data['prescription_prescriber'] = app(\App\Services\PrescriptionClinicalAuthority::class)->printPrescriber($healthRecord);
+        $data['paper_intake'] = app(PaperIntakeService::class)->forHealthRecord($request->user(), $healthRecord);
 
         return response()->json(['data' => $data]);
     }

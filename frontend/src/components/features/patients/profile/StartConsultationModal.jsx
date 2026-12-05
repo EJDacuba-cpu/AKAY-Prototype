@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Camera, ClipboardEdit, Loader2 } from "lucide-react";
 
 import ModalShell, { ModalButton } from "../../../common/modals/ModalShell";
+import PaperCaptureForm from "../../paper-intakes/PaperCaptureForm";
 import { formatDate } from "../../../../utils/formatters";
 import { conditionStatusLabel, monitoringRecommendationOptions } from "../../../../utils/medicalConditions";
 import {
@@ -13,6 +14,8 @@ import {
 
 const NEW_VISIT = "new";
 const CONTINUE = "continue";
+const MODE_ENCODE_NOW = "encode_now";
+const MODE_SNAP_PAPER = "snap_paper";
 
 function toggle(list, id) {
   return list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
@@ -87,13 +90,28 @@ function SectionHeading({ id, children }) {
  * `onStart` (async) always loads the patient first. Mount it only while open
  * so each opening starts empty.
  */
-export default function StartConsultationModal({ overview, onStart, onCancel, variant = "bhc" }) {
+export default function StartConsultationModal({
+  overview,
+  onStart,
+  onCancel,
+  variant = "bhc",
+  patientId = null,
+  patientName = "",
+  rhuVisitId = null,
+  onCapturePaperSaved = null,
+  allowPaperCapture = false,
+}) {
   const visitTypeId = useId();
+  const modeId = useId();
+  const paperFormId = useId();
   const monitoringHeadingId = useId();
   const followUpHeadingId = useId();
   const recommendedHeadingId = useId();
   const legacyHeadingId = useId();
   const hintId = useId();
+  const [entryMode, setEntryMode] = useState(MODE_ENCODE_NOW);
+  const [paperBusy, setPaperBusy] = useState(false);
+  const [paperCanSubmit, setPaperCanSubmit] = useState(false);
   const [visitType, setVisitType] = useState(NEW_VISIT);
   const [monitoringIds, setMonitoringIds] = useState([]);
   const [followUpIds, setFollowUpIds] = useState([]);
@@ -101,6 +119,9 @@ export default function StartConsultationModal({ overview, onStart, onCancel, va
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState("");
   const rhu = variant === "rhu";
+  const paperEnabled = Boolean(allowPaperCapture && patientId && onCapturePaperSaved);
+  const snapMode = paperEnabled && entryMode === MODE_SNAP_PAPER;
+  const modalBusy = starting || paperBusy;
   const options = monitoredConditionOptions(overview);
   const followUps = pendingFollowUpOptions(overview, { facility: rhu ? "rhu" : "any" });
   const recommendations = monitoringRecommendationOptions(overview);
@@ -160,38 +181,133 @@ export default function StartConsultationModal({ overview, onStart, onCancel, va
   return (
     <ModalShell
       open
-      title="Start Consultation"
+      title={snapMode ? "Snap Paper Form (Encode Later)" : "Start Consultation"}
       appearance="plain"
       size="lg"
       onClose={onCancel}
-      closeDisabled={starting}
-      dismissOnBackdrop={!starting}
-      dismissOnEscape={!starting}
-      footerLeading={needsFollowUpTick ? <span id={hintId}>Select the scheduled follow-up this visit continues.</span> : null}
+      closeDisabled={modalBusy}
+      dismissOnBackdrop={!modalBusy}
+      dismissOnEscape={!modalBusy}
+      footerLeading={
+        !snapMode && needsFollowUpTick ? (
+          <span id={hintId}>Select the scheduled follow-up this visit continues.</span>
+        ) : null
+      }
       footer={
         <>
-          <ModalButton onClick={onCancel} disabled={starting}>Cancel</ModalButton>
-          <ModalButton
-            variant="primary"
-            primary
-            disabled={starting || needsFollowUpTick}
-            aria-busy={starting}
-            aria-describedby={needsFollowUpTick ? hintId : undefined}
-            onClick={handleStart}
-          >
-            {starting ? (
-              <>
-                <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-                {nothingTicked ? "Opening consultation…" : "Checking records…"}
-              </>
-            ) : (
-              "Start Consultation"
-            )}
-          </ModalButton>
+          <ModalButton onClick={onCancel} disabled={modalBusy}>Cancel</ModalButton>
+          {snapMode ? (
+            <ModalButton
+              type="submit"
+              form={paperFormId}
+              variant="primary"
+              primary
+              disabled={!paperCanSubmit || paperBusy}
+              aria-busy={paperBusy}
+            >
+              {paperBusy ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                  Saving photos…
+                </>
+              ) : (
+                "Save for Encoding"
+              )}
+            </ModalButton>
+          ) : (
+            <ModalButton
+              variant="primary"
+              primary
+              disabled={starting || needsFollowUpTick}
+              aria-busy={starting}
+              aria-describedby={needsFollowUpTick ? hintId : undefined}
+              onClick={handleStart}
+            >
+              {starting ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                  {nothingTicked ? "Opening consultation…" : "Checking records…"}
+                </>
+              ) : (
+                "Start Consultation"
+              )}
+            </ModalButton>
+          )}
         </>
       }
     >
       <div className="space-y-4 text-[13px] text-neutral-600">
+        {paperEnabled && (
+          <fieldset disabled={modalBusy}>
+            <legend id={modeId} className="text-[13px] font-semibold text-neutral-900">
+              How do you want to record this consultation?
+            </legend>
+            <div role="radiogroup" aria-labelledby={modeId} className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label
+                className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition-colors ${
+                  !snapMode
+                    ? "border-brand-600 bg-brand-50/50 text-neutral-900"
+                    : "border-neutral-200 bg-white hover:bg-neutral-50"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name={modeId}
+                  checked={!snapMode}
+                  onChange={() => setEntryMode(MODE_ENCODE_NOW)}
+                  className="mt-0.5 h-4 w-4 accent-brand-700"
+                />
+                <span className="min-w-0">
+                  <span className="flex items-center gap-1.5 text-[13px] font-semibold text-neutral-900">
+                    <ClipboardEdit size={14} aria-hidden="true" />
+                    Encode Now
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-neutral-500">
+                    Open the consultation form immediately.
+                  </span>
+                </span>
+              </label>
+              <label
+                className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition-colors ${
+                  snapMode
+                    ? "border-brand-600 bg-brand-50/50 text-neutral-900"
+                    : "border-neutral-200 bg-white hover:bg-neutral-50"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name={modeId}
+                  checked={snapMode}
+                  onChange={() => setEntryMode(MODE_SNAP_PAPER)}
+                  className="mt-0.5 h-4 w-4 accent-brand-700"
+                />
+                <span className="min-w-0">
+                  <span className="flex items-center gap-1.5 text-[13px] font-semibold text-neutral-900">
+                    <Camera size={14} aria-hidden="true" />
+                    Snap Paper Form (Encode Later)
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-neutral-500">
+                    Photograph handwritten ITR now; anyone with encoding access finishes it later.
+                  </span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
+        )}
+
+        {snapMode ? (
+          <PaperCaptureForm
+            formId={paperFormId}
+            patientId={patientId}
+            patientName={patientName}
+            rhuVisitId={rhuVisitId}
+            variant={variant}
+            onBusyChange={setPaperBusy}
+            onCanSubmitChange={setPaperCanSubmit}
+            onSaved={onCapturePaperSaved}
+          />
+        ) : (
+          <>
         <fieldset disabled={starting}>
           <legend id={visitTypeId} className="text-[13px] font-semibold text-neutral-900">
             How is this visit starting?
@@ -312,6 +428,8 @@ export default function StartConsultationModal({ overview, onStart, onCancel, va
           <p role="alert" className="rounded-lg border border-alert-100 bg-alert-50 px-3 py-2 text-xs text-alert-700">
             {problem}
           </p>
+        )}
+          </>
         )}
       </div>
     </ModalShell>

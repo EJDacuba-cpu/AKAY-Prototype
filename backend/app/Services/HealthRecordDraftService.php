@@ -55,8 +55,16 @@ class HealthRecordDraftService
                 ->whereKey((int) $visitId)
                 ->where('rural_health_unit_id', $user->rural_health_unit_id)
                 ->where('patient_id', $patientId)
-                ->whereIn('status', [RhuVisitQueueEntry::STATUS_WAITING, RhuVisitQueueEntry::STATUS_IN_CONSULTATION])
-                ->whereNull('closed_at')->first();
+                ->where(function ($query): void {
+                    $query->where(function ($active): void {
+                        $active->whereIn('status', [RhuVisitQueueEntry::STATUS_WAITING, RhuVisitQueueEntry::STATUS_IN_CONSULTATION])
+                            ->whereNull('closed_at');
+                    })->orWhere(function ($paper): void {
+                        $paper->where('status', RhuVisitQueueEntry::STATUS_AWAITING_ENCODING)
+                            ->where('close_reason', RhuVisitQueueEntry::CLOSE_REASON_CAPTURED_FOR_ENCODING);
+                    });
+                })
+                ->first();
             if ($visit === null) {
                 throw ValidationException::withMessages([
                     'rhu_visit_id' => ['This visit is not open for this patient at your RHU.'],
@@ -381,6 +389,7 @@ class HealthRecordDraftService
 
         $draft = $draft->fresh();
         $this->recoveryKeys->retireClinical($draft);
+        app(PaperIntakeService::class)->releaseFromDraft($draft);
 
         return $draft;
     }
@@ -584,8 +593,16 @@ class HealthRecordDraftService
                 $this->assertEditor($user, $draft);
                 abort_if(blank($this->payload($draft)['chiefComplaint'] ?? null), 422, 'Chief complaint is required.');
                 $draft->review_state = 'review';
-                $reviewers = ActionPermissions::bhcRecipients((int) $draft->barangay_health_center_id, 'consultations.finalize');
-                app(UserNotificationService::class)->notifyUsers($reviewers, 'Consultation For Review', 'A consultation is ready for review.', 'consultation_review', null, '/bhc/health-records/add?draftId='.$draft->public_id, 'health_record_draft', $draft->id);
+                if ($draft->rural_health_unit_id) {
+                    $reviewers = ActionPermissions::rhuRecipients((int) $draft->rural_health_unit_id, 'consultations.finalize');
+                    $paperIntakeId = $this->payload($draft)['paperIntakeId'] ?? null;
+                    $rhuLink = '/rhu/health-records/add?visitId='.$draft->rhu_visit_id.'&patientId='.$draft->patient_id.'&mode=continue'
+                        .($paperIntakeId ? '&paperIntakeId='.$paperIntakeId : '');
+                    app(UserNotificationService::class)->notifyUsers($reviewers, 'Consultation Ready for Doctor', 'Encoded assessment is ready for doctor diagnosis and finalization.', 'consultation_review', null, $rhuLink, 'health_record_draft', $draft->id);
+                } else {
+                    $reviewers = ActionPermissions::bhcRecipients((int) $draft->barangay_health_center_id, 'consultations.finalize');
+                    app(UserNotificationService::class)->notifyUsers($reviewers, 'Consultation For Review', 'A consultation is ready for review.', 'consultation_review', null, '/bhc/health-records/add?draftId='.$draft->public_id, 'health_record_draft', $draft->id);
+                }
                 $draft->editor_user_id = null;
                 $draft->editor_expires_at = null;
             } elseif ($action === 'return') {
@@ -594,7 +611,10 @@ class HealthRecordDraftService
                 abort_unless($draft->review_state === 'review' && filled($note), 422, 'A correction note is required for a consultation under review.');
                 $draft->review_state = 'encoding';
                 $draft->return_note = $note;
-                app(UserNotificationService::class)->notifyUser(User::find($draft->owner_user_id), 'Consultation Returned for Correction', $note, 'consultation_correction', null, '/bhc/health-records/add?draftId='.$draft->public_id, 'health_record_draft', $draft->id);
+                $returnLink = $draft->rural_health_unit_id
+                    ? '/rhu/health-records/add?visitId='.$draft->rhu_visit_id.'&patientId='.$draft->patient_id.'&mode=continue'
+                    : '/bhc/health-records/add?draftId='.$draft->public_id;
+                app(UserNotificationService::class)->notifyUser(User::find($draft->owner_user_id), 'Consultation Returned for Correction', $note, 'consultation_correction', null, $returnLink, 'health_record_draft', $draft->id);
                 $draft->editor_user_id = null;
                 $draft->editor_expires_at = null;
             } else {
@@ -630,7 +650,9 @@ class HealthRecordDraftService
         }
         if ($encoding && $draft->review_state === 'review') {
             ActionPermissions::ensure($user, 'consultations.finalize');
-            ActionPermissions::ensure($user, 'records.correct');
+            if (! $user->isRhu()) {
+                ActionPermissions::ensure($user, 'records.correct');
+            }
         }
     }
 
@@ -640,6 +662,7 @@ class HealthRecordDraftService
             'id' => $draft->public_id,
             'consultation_uuid' => $draft->consultation_uuid,
             'rhu_visit_id' => $draft->rhu_visit_id,
+            'paper_intake_id' => $draft->paperIntake?->id,
             'patient' => [
                 'id' => $draft->patient?->id,
                 'label' => $draft->patient?->full_name ?: 'Patient',
@@ -684,8 +707,15 @@ class HealthRecordDraftService
             ->whereKey((int) $visitId)
             ->where('rural_health_unit_id', $user->rural_health_unit_id)
             ->where('patient_id', $patient->id)
-            ->where('status', RhuVisitQueueEntry::STATUS_IN_CONSULTATION)
-            ->whereNull('closed_at')
+            ->where(function ($query): void {
+                $query->where(function ($active): void {
+                    $active->where('status', RhuVisitQueueEntry::STATUS_IN_CONSULTATION)
+                        ->whereNull('closed_at');
+                })->orWhere(function ($paper): void {
+                    $paper->where('status', RhuVisitQueueEntry::STATUS_AWAITING_ENCODING)
+                        ->where('close_reason', RhuVisitQueueEntry::CLOSE_REASON_CAPTURED_FOR_ENCODING);
+                });
+            })
             ->first();
 
         if ($visit === null) {
@@ -837,6 +867,7 @@ class HealthRecordDraftService
 
                         $draft->status = HealthRecordDraft::STATUS_EXPIRED;
                         $this->recoveryKeys->retireClinical($draft);
+                        app(PaperIntakeService::class)->releaseFromDraft($draft);
 
                         app(AuditLogger::class)->log(new \Illuminate\Http\Request, 'draft_expired', 'health_record_drafts', implode('; ', [
                             "draft_public_id={$draft->public_id}",

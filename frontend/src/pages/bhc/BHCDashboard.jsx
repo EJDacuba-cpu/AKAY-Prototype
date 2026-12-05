@@ -20,6 +20,7 @@ import LockedPlaceholder from "../../components/common/access/LockedPlaceholder"
 import { PageStateWrapper, RefreshingIndicator } from "../../components/common";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
 import ConsultationActivityChart from "../../components/features/bhc-dashboard/ConsultationActivityChart";
+import ForEncodingDashboardCard from "../../components/features/paper-intakes/ForEncodingDashboardCard";
 import { getBhcDashboardSummary } from "../../services/dashboardService";
 import {
   bhcCoordinationText,
@@ -162,6 +163,8 @@ export default function BHCDashboard() {
               <button type="button" className="font-semibold text-brand-700 hover:underline disabled:opacity-60" onClick={() => refetch()} disabled={isFetching}>Retry</button>
             </p>
           ) : null}
+
+          <ForEncodingDashboardCard role="bhc" />
 
           <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-7">

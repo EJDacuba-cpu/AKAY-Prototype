@@ -84,4 +84,13 @@ export const queryKeys = {
   monitoringHandoff: (id) => ["monitoring-handoff-requests", String(id)],
   patientConditions: (patientId) => ["patient-conditions", String(patientId)],
   patientBackgroundHistory: (patientId) => ["patient-background-history", String(patientId)],
+  paperIntakes: (role = "bhc", params = null) =>
+    params ? ["paper-intakes", role, params] : ["paper-intakes", role],
+  paperIntake: (id) => ["paper-intake", String(id || "")],
+  paperIntakeSummary: (role = "bhc", from = "", to = "") => [
+    "paper-intake-summary",
+    role,
+    from || "",
+    to || "",
+  ],
 };

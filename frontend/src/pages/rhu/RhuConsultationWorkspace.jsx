@@ -9,6 +9,10 @@ import { HealthRecordFormSkeleton } from "../../components/common/loading/Skelet
 import { Card } from "../../components/ui/card";
 import "../../components/features/health-records/wizard/consultation-ehr.css";
 import ModalShell from "../../components/common/modals/ModalShell";
+import { transitionDraft } from "../../services/healthRecordDraftService";
+import { getPaperIntake } from "../../services/paperIntakeService";
+import PaperConsultationDock from "../../components/features/paper-intakes/PaperConsultationDock";
+import PaperReviewVerificationCard from "../../components/features/paper-intakes/PaperReviewVerificationCard";
 import BhcReferralSlip from "../../components/features/patients/profile/BhcReferralSlip";
 import RhuBhcReferralReference from "../../components/features/health-records/wizard/RhuBhcReferralReference";
 import RhuPreviousVitalsReference from "../../components/features/health-records/wizard/RhuPreviousVitalsReference";
@@ -373,6 +377,18 @@ export default function RhuConsultationWorkspace() {
     }
   };
   const [activeDraft, setActiveDraft] = useState(null);
+  const [paperDockOpen, setPaperDockOpen] = useState(true);
+  const [paperVerified, setPaperVerified] = useState(false);
+  const requestedPaperIntakeId = String(params.get("paperIntakeId") || "").trim();
+  const resolvedPaperIntakeId = requestedPaperIntakeId || activeDraft?.paperIntakeId || "";
+  const paperIntakeQuery = useQuery({
+    queryKey: queryKeys.paperIntake(resolvedPaperIntakeId),
+    queryFn: () => getPaperIntake(resolvedPaperIntakeId),
+    enabled: Boolean(resolvedPaperIntakeId),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const paperIntake = paperIntakeQuery.data || null;
   const [draftConflictOpen, setDraftConflictOpen] = useState(false);
   const officialSubmission = useRef(null);
   const [bodyDialog, setBodyDialog] = useState(null);
@@ -399,6 +415,7 @@ export default function RhuConsultationWorkspace() {
   // Facility civil day (Asia/Manila). Prefer consultation/date; map created_at
   // through Manila so UTC evenings do not shift AOG by a day.
   const rhuVisitDate = resolvePregnancyVisitDate(
+    paperIntake?.visit_date,
     visit?.consultationDate,
     visit?.date,
     visit?.created_at,
@@ -513,7 +530,9 @@ export default function RhuConsultationWorkspace() {
         navigate("/rhu/patients", { replace: true });
         return;
       }
-      if (!match || match.status !== "in_consultation" || String(match.patient?.id || match.patient_id) !== patientId) {
+      const validPaperVisit =
+        match?.status === "awaiting_encoding" && match?.close_reason === "captured_for_encoding";
+      if (!match || (match.status !== "in_consultation" && !validPaperVisit) || String(match.patient?.id || match.patient_id) !== patientId) {
         throw visitUnavailableError("Start this consultation from Today's Queue.");
       }
       if (entryHandoff && (entryHandoff.owner !== recoveryOwner || Date.now() - entryHandoff.createdAt > 60_000
@@ -1144,12 +1163,16 @@ export default function RhuConsultationWorkspace() {
     setFormStep(previous);
   }
 
-  function handleContinue() {
+  async function handleContinue() {
     const errors = validateCurrent();
     if (setValidationErrorsAndFocus(errors)) return;
     if (wizardPhase === WIZARD_REVIEW) {
       if (!canFinalize) {
         toast.error("This account cannot finalize the consultation.");
+        return;
+      }
+      if (paperIntake && !paperVerified) {
+        toast.error("Confirm that the encoded clinical details match the attached paper form before finalizing.");
         return;
       }
       void saveRecord();
@@ -1175,6 +1198,26 @@ export default function RhuConsultationWorkspace() {
     const next = getNextStepKey(formSequence, activeFormStep);
     if (next === NEXT_STEP) {
       if (!canFinalize) {
+        // Option A RHU handoff: flush encoder progress and transition paper draft
+        // to `review` so RHU Doctors see it under "Ready for Doctor".
+        if (paperIntake) {
+          try {
+            await autosave.flushBeforeLeave?.();
+            const identity = autosave.getDraftIdentity?.() || activeDraft;
+            if (identity?.id && identity?.version && identity.reviewState !== "review") {
+              await transitionDraft(identity.id, "submit", identity.version);
+            }
+            queryClient.invalidateQueries({ queryKey: queryKeys.paperIntakes("rhu") });
+            queryClient.invalidateQueries({ queryKey: ["paper-intake-summary", "rhu"] });
+            bypassLeaveGuardRef.current = true;
+            toast.success("Encoded assessment saved and marked Ready for Doctor.");
+            navigate("/rhu/for-encoding?tab=for_review");
+            return;
+          } catch (error) {
+            toast.error(error?.message || "Unable to hand off consultation to doctor.");
+            return;
+          }
+        }
         toast.success("Assessment saved. A clinician with finalize access can diagnose and close this visit.");
         navigate("/rhu/patients");
         return;
@@ -1553,6 +1596,7 @@ export default function RhuConsultationWorkspace() {
           backgroundUpdate: canViewBackground
             ? toRecordBackgroundUpdate(omitHiddenSocialFromUpdate(backgroundUpdate, patient, new Date(), { includeBhcProfileFields: false }))
             : undefined,
+          ...(paperIntake?.visit_date ? { dateRecorded: paperIntake.visit_date, date_recorded: paperIntake.visit_date } : {}),
           ...visitAnswerRecordFields({ informant, similarIllness, allowed: canViewBackground }),
         };
       const fingerprint = JSON.stringify(recordInput);
@@ -1574,6 +1618,11 @@ export default function RhuConsultationWorkspace() {
       queryClient.invalidateQueries({ queryKey: ["body-finding-history", String(patientId)] });
       queryClient.invalidateQueries({ queryKey: ["patient-records-height"] });
       queryClient.invalidateQueries({ queryKey: ["health-records"] });
+      if (paperIntake) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.paperIntakes("rhu") });
+        queryClient.invalidateQueries({ queryKey: ["paper-intake-summary", "rhu"] });
+        queryClient.invalidateQueries({ queryKey: queryKeys.rhuVisits() });
+      }
       if (patientId) {
         queryClient.invalidateQueries({ queryKey: queryKeys.careOverview(patientId) });
         if (canViewBackground && backgroundUpdate?.sections?.social) {
@@ -1879,13 +1928,26 @@ export default function RhuConsultationWorkspace() {
 
   return (
     <DashboardLayout role="rhu" title="RHU Consultation">
-      <div className={`ehr-consult ehr-consult--rhu ehr-consult--pinned${showSidePanel ? " ehr-consult--split" : ""}`}>
+      <div className={`ehr-consult ehr-consult--rhu ehr-consult--pinned${showSidePanel ? " ehr-consult--split" : ""}${paperIntake && paperDockOpen ? " xl:mr-[440px]" : ""}`}>
       <div className="ehr-consult__stage" data-consult-scroll={!showSidePanel || undefined}>
       <ConsultationWorkspaceBody>
         {!showSidePanel && consultationHeading}
         <div className={`ehr-consult__grid ehr-consult__grid--${stepLayout}${showSidePanel ? " ehr-consult__grid--panel lg:grid lg:items-start lg:gap-4" : ""}`}>
         <div className="@container min-w-0 ehr-consult__form" data-consult-scroll={showSidePanel || undefined}>
         {showSidePanel && consultationHeading}
+        {paperIntake && (
+          <PaperConsultationDock
+            intake={paperIntake}
+            dockOpen={paperDockOpen}
+            onDockOpenChange={setPaperDockOpen}
+            onFlagged={() => {
+              bypassLeaveGuardRef.current = true;
+              queryClient.invalidateQueries({ queryKey: queryKeys.paperIntakes("rhu") });
+              queryClient.invalidateQueries({ queryKey: ["paper-intake-summary", "rhu"] });
+              navigate("/rhu/for-encoding?tab=needs_recapture");
+            }}
+          />
+        )}
         {wizardPhase === WIZARD_REVIEW ? (
           <div className="min-w-0 space-y-4">
             <ConsultationReviewStep
@@ -1895,6 +1957,17 @@ export default function RhuConsultationWorkspace() {
               sections={reviewSections}
               errors={Object.values(validationErrors).filter(Boolean)}
               onEditStep={(key) => goToStepKey(key)}
+              notice={
+                paperIntake ? (
+                  <PaperReviewVerificationCard
+                    intake={paperIntake}
+                    verified={paperVerified}
+                    onVerifiedChange={setPaperVerified}
+                    onOpenViewer={() => setPaperDockOpen(true)}
+                    disabled={saving}
+                  />
+                ) : null
+              }
             />
           </div>
         ) : (
@@ -2331,7 +2404,10 @@ export default function RhuConsultationWorkspace() {
           continueLabel={wizardPhase === WIZARD_REVIEW ? "Finalize Consultation" : "Next"}
           continueBusy={saving}
           continueBusyLabel="Saving..."
-          continueDisabled={!recoveryReady || (wizardPhase === WIZARD_REVIEW && !canFinalize)}
+          continueDisabled={
+            !recoveryReady ||
+            (wizardPhase === WIZARD_REVIEW && (!canFinalize || (Boolean(paperIntake) && !paperVerified)))
+          }
         />
       {isReferred && canViewBackground && referralSlipOpen && (
         <ModalShell open size="wide" title="BHC Referral Slip" onClose={() => setReferralSlipOpen(false)} bodyClassName="max-h-[min(80vh,720px)] overflow-y-auto">

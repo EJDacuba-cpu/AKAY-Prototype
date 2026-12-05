@@ -109,5 +109,21 @@ test("RHU Patient Intake and Visit Check-in follow intake and register duties", 
   assert.equal(navigationAllowed(historyOnly, "/rhu/patient-intake"), false);
   assert.equal(navigationAllowed(intakeOnly, "/rhu/walk-in-check-in"), false);
   assert.equal(navigationAllowed(manageOnly, "/rhu/walk-in-check-in"), false);
-  assert.equal(navigationAllowed(intakeOnly, "/rhu/incoming-referrals"), true);
+  assert.equal(intakeOnly ? navigationAllowed(intakeOnly, "/rhu/incoming-referrals") : false, true);
+});
+
+test("For Encoding worklist follows consultations.encode and consultations.finalize", () => {
+  const encoder = { role: "bhc", permissions: ["patients.register", "consultations.encode"] };
+  const bhw = { role: "bhc", permissions: ["patients.register"] };
+  const rhuDoctor = { role: "rhu", permissions: ["clinical.history", "consultations.finalize"] };
+  const rhuDesk = { role: "rhu", permissions: ["patients.register", "rhu.intake"] };
+
+  assert.equal(navigationAllowed(encoder, "/bhc/for-encoding"), true);
+  assert.equal(canAccessModule(encoder, "paperEncoding"), true);
+  assert.equal(navigationAllowed(bhw, "/bhc/for-encoding"), false);
+  assert.equal(canAccessModule(bhw, "paperEncoding"), false);
+  assert.equal(navigationAllowed(rhuDoctor, "/rhu/for-encoding"), true);
+  assert.equal(canAccessModule(rhuDoctor, "paperEncoding"), true);
+  assert.equal(navigationAllowed(rhuDesk, "/rhu/for-encoding"), false);
+  assert.equal(canAccessModule(rhuDesk, "paperEncoding"), false);
 });

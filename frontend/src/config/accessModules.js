@@ -6,6 +6,7 @@ export const ACCESS_MODULES = {
   patients: { label: "Patients", permission: "patients.register", skeleton: "table" },
   patientDirectory: { label: "Patients", permission: "patients.register", skeleton: "table" },
   consultations: { label: "Consultations", permission: "consultations.encode", skeleton: "form" },
+  paperEncoding: { label: "For Encoding", permission: "consultations.encode", skeleton: "table" },
   history: { label: "Health Records & History", permission: "clinical.history", skeleton: "health-records" },
   followups: { label: "Follow-up Management", permission: "followups.manage", skeleton: "follow-ups" },
   referrals: { label: "Referral Submission", permission: "referrals.submit", skeleton: "form" },
@@ -25,6 +26,10 @@ export function canAccessModule(user, module) {
   if (module === "rhuIntake" && user?.role === "rhu") {
     const permissions = user.permissions || [];
     return permissions.includes("rhu.intake") || permissions.includes("rhu.manage");
+  }
+  if (module === "paperEncoding" && ["bhc", "rhu"].includes(user?.role)) {
+    const permissions = user.permissions || [];
+    return permissions.includes("consultations.encode") || permissions.includes("consultations.finalize");
   }
   const permission = ACCESS_MODULES[module]?.permission;
   return Boolean(permission) && (user?.permissions || []).includes(permission);

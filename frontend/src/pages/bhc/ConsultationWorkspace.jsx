@@ -40,6 +40,9 @@ import {
   getHealthRecordDraft,
   lookupHealthRecordDraft,
 } from "../../services/healthRecordDraftService";
+import { getPaperIntake } from "../../services/paperIntakeService";
+import PaperConsultationDock from "../../components/features/paper-intakes/PaperConsultationDock";
+import PaperReviewVerificationCard from "../../components/features/paper-intakes/PaperReviewVerificationCard";
 import { formDraftOwnerContext } from "../../utils/formDraftRequest";
 import { consultationRecoveryEntry, consultationEntryKey, validConsultationHandoff } from "../../utils/consultationRecoveryEntry";
 import {
@@ -843,6 +846,23 @@ export default function ConsultationWorkspace() {
   const [draftDecisionBusy, setDraftDecisionBusy] = useState(false);
   const [draftDecisionError, setDraftDecisionError] = useState("");
   const [activeDraft, setActiveDraft] = useState(null);
+  const [paperDockOpen, setPaperDockOpen] = useState(true);
+  const [paperVerified, setPaperVerified] = useState(false);
+  const requestedPaperIntakeId = String(searchParams.get("paperIntakeId") || "").trim();
+  const resolvedPaperIntakeId = requestedPaperIntakeId || activeDraft?.paperIntakeId || "";
+  const paperIntakeQuery = useQuery({
+    queryKey: queryKeys.paperIntake(resolvedPaperIntakeId),
+    queryFn: () => getPaperIntake(resolvedPaperIntakeId),
+    enabled: Boolean(resolvedPaperIntakeId),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const paperIntake = paperIntakeQuery.data || null;
+  useEffect(() => {
+    if (paperIntake?.visit_date) {
+      setDateOfVisit(paperIntake.visit_date);
+    }
+  }, [paperIntake?.visit_date]);
   const [draftSavedAt, setDraftSavedAt] = useState("");
   const [draftMedicineWarnings, setDraftMedicineWarnings] = useState([]);
   // The stable identity of THIS consultation, from route entry to the official
@@ -3105,6 +3125,10 @@ export default function ConsultationWorkspace() {
       setConnectionIssue(null);
       setLastFailedSubmit(null);
       clearOfficialSubmission();
+      if (paperIntake) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.paperIntakes("bhc") });
+        queryClient.invalidateQueries({ queryKey: ["paper-intake-summary", "bhc"] });
+      }
       setSaveSuccess({
         recordId: savedRecordId,
         patientId: selectedPatientId,
@@ -3181,6 +3205,10 @@ export default function ConsultationWorkspace() {
       });
       return;
     }
+    if (paperIntake && !paperVerified) {
+      toast.error("Confirm that the encoded clinical details match the attached paper form before continuing.");
+      return;
+    }
     if (!canFinalize) {
       if (!chiefComplaint.trim()) { setValidationErrorsAndFocus({ chiefComplaint: "Chief complaint is required." }); goToStepKey(INTERVIEW_STEP); return; }
       const historyErrors = canViewBackground ? stagedHistoryErrors(historyUpdateForSave) : {};
@@ -3197,7 +3225,11 @@ export default function ConsultationWorkspace() {
         bypassLeaveGuardRef.current = true;
         toast.success("Consultation submitted for review.");
         queryClient.invalidateQueries({ queryKey: ["unfinished-consultations"] });
-        navigate("/bhc/patients/" + selectedPatientId);
+        if (paperIntake) {
+          queryClient.invalidateQueries({ queryKey: queryKeys.paperIntakes("bhc") });
+          queryClient.invalidateQueries({ queryKey: ["paper-intake-summary", "bhc"] });
+        }
+        navigate(paperIntake ? "/bhc/for-encoding?tab=for_review" : "/bhc/patients/" + selectedPatientId);
       } catch (error) { toast.error(error.message); } finally { setSaving(false); }
       return;
     }
@@ -3613,6 +3645,10 @@ export default function ConsultationWorkspace() {
 
       setLastFailedSubmit(null);
       clearOfficialSubmission();
+      if (paperIntake) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.paperIntakes("bhc") });
+        queryClient.invalidateQueries({ queryKey: ["paper-intake-summary", "bhc"] });
+      }
       setSaveSuccess({
         recordId: savedRecordId,
         patientId: selectedPatientId,
@@ -4673,7 +4709,7 @@ export default function ConsultationWorkspace() {
 
   return (
     <DashboardLayout role={userRole} title={pageTitle}>
-      <div className={`ehr-consult${inConsultationWorkspace ? " ehr-consult--pinned" : ""}${splitLayout ? " ehr-consult--split" : ""}`}>
+      <div className={`ehr-consult${inConsultationWorkspace ? " ehr-consult--pinned" : ""}${splitLayout ? " ehr-consult--split" : ""}${paperIntake && paperDockOpen ? " xl:mr-[440px]" : ""}`}>
       <style>{keyframes}</style>
       <UnfinishedConsultationModal
         draft={draftDecision}
@@ -4700,6 +4736,19 @@ export default function ConsultationWorkspace() {
       <div className={`ehr-consult__grid${currentStepKey === ASSESSMENT_STEP ? " ehr-consult__grid--assessment" : currentStepKey === NEXT_STEP ? " ehr-consult__grid--care-plan" : ""}${showSidePanel ? " ehr-consult__grid--panel lg:grid lg:items-start lg:gap-4" : ""}`}>
       <div className="@container min-w-0 ehr-consult__form" data-consult-scroll>
       {splitLayout && consultationHeading}
+      {paperIntake && (
+        <PaperConsultationDock
+          intake={paperIntake}
+          dockOpen={paperDockOpen}
+          onDockOpenChange={setPaperDockOpen}
+          onFlagged={() => {
+            bypassLeaveGuardRef.current = true;
+            queryClient.invalidateQueries({ queryKey: queryKeys.paperIntakes("bhc") });
+            queryClient.invalidateQueries({ queryKey: ["paper-intake-summary", "bhc"] });
+            navigate("/bhc/for-encoding?tab=needs_recapture");
+          }}
+        />
+      )}
       {inConsultationWorkspace && ![NEXT_STEP, INTERVIEW_STEP, ASSESSMENT_STEP, REVIEW_STEP].includes(currentStepKey) && stepIndicator}
       {activeDraft?.reviewState === "review" && canFinalize && <details className="mb-4 rounded-none border border-gray-200 p-4"><summary className="cursor-pointer text-sm font-medium">Return for Correction</summary><p className="my-2 text-sm text-gray-600">Use only when the encoder must verify or complete information.</p><textarea aria-label="Correction note" className="w-full rounded-none border border-gray-300 p-3" value={correctionNote} onChange={event => setCorrectionNote(event.target.value)} /><Button type="button" disabled={!correctionNote.trim()} onClick={async () => { try { if (canSaveCurrentDraft && !(await flushDraftBeforeLeave())) return; const identity = getDraftIdentity() || activeDraft; await transitionDraft(identity.id, "return", identity.version, correctionNote.trim()); bypassLeaveGuardRef.current = true; navigate("/bhc/patients/" + selectedPatientId); } catch (error) { toast.error(error.message); } }}>Return for Correction</Button></details>}
       {activeDraft?.returnNote && <div role="status" className="mb-4 rounded-none bg-amber-50 p-4 text-sm">Return for Correction: {activeDraft.returnNote}</div>}
@@ -4773,14 +4822,27 @@ export default function ConsultationWorkspace() {
             goToStepKey(key);
           }}
           indicator={stepHeadingSlot}
-          notice={canViewBackground && backgroundConflicts?.length ? (
-            <BackgroundConflictPanel
-              key={backgroundConflicts.map((conflict) => `${conflict.section}:${conflict.revision}`).join("|")}
-              conflicts={backgroundConflicts}
-              update={backgroundUpdate}
-              onApply={applyBackgroundConflictChoices}
-              hideMovedSocialFields
-            />
+          notice={(paperIntake || (canViewBackground && backgroundConflicts?.length)) ? (
+            <>
+              {paperIntake ? (
+                <PaperReviewVerificationCard
+                  intake={paperIntake}
+                  verified={paperVerified}
+                  onVerifiedChange={setPaperVerified}
+                  onOpenViewer={() => setPaperDockOpen(true)}
+                  disabled={saving}
+                />
+              ) : null}
+              {canViewBackground && backgroundConflicts?.length ? (
+                <BackgroundConflictPanel
+                  key={backgroundConflicts.map((conflict) => `${conflict.section}:${conflict.revision}`).join("|")}
+                  conflicts={backgroundConflicts}
+                  update={backgroundUpdate}
+                  onApply={applyBackgroundConflictChoices}
+                  hideMovedSocialFields
+                />
+              ) : null}
+            </>
           ) : null}
         />
       ) : (
@@ -5191,7 +5253,10 @@ export default function ConsultationWorkspace() {
             needsReferral,
             doctorAvailable: referralDoctorAvailable,
           }) : "Next"}
-          continueDisabled={activeDraft?.reviewState === "review" && !canFinalize}
+          continueDisabled={
+            (activeDraft?.reviewState === "review" && !canFinalize) ||
+            (isReviewStep && Boolean(paperIntake) && !paperVerified)
+          }
           continueBusy={isReviewStep ? saving : false}
           continueBusyLabel={isReviewStep ? "Saving..." : "Loading..."}
         />

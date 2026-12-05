@@ -1,10 +1,14 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
+import toast from "react-hot-toast";
 
 import { ButtonSpinner, ConfirmationModal } from "../../../common";
+import useAccess from "../../../../hooks/useAccess";
 import usePatientConsultation from "../../../../hooks/usePatientConsultation";
+import { queryKeys } from "../../../../utils/queryKeys";
 import StartConsultationModal from "./StartConsultationModal";
 import { TextAction } from "./ProfileSection";
 import { formatDate } from "../../../../utils/formatters";
@@ -151,8 +155,11 @@ export function ConsultationNotice({ consultation }) {
  * the button, notice and modal where its layout needs them.
  */
 export function useConsultationActions(patient, patientId) {
+  const queryClient = useQueryClient();
+  const access = useAccess();
   const consultationPatientId = patient.id || patientId;
   const consultation = usePatientConsultation(consultationPatientId);
+  const canCapturePaper = access.can("consultations.encode");
   const [startModalOpen, setStartModalOpen] = useState(false);
   const [recovery, setRecovery] = useState(null);
   const [ownership, setOwnership] = useState(null);
@@ -280,6 +287,17 @@ export function useConsultationActions(patient, patientId) {
       ? createPortal(
           <StartConsultationModal
             overview={consultation.careOverview}
+            patientId={consultationPatientId}
+            patientName={patientLabel}
+            allowPaperCapture={canCapturePaper}
+            onCapturePaperSaved={async () => {
+              setStartModalOpen(false);
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: queryKeys.paperIntakes("bhc") }),
+                queryClient.invalidateQueries({ queryKey: ["paper-intake-summary", "bhc"] }),
+              ]);
+              toast.success(`Paper consultation saved for ${patientLabel}. Open For Encoding when ready.`);
+            }}
             onCancel={() => setStartModalOpen(false)}
             onStart={async (choices) => {
               try { await consultation.start(choices); }
