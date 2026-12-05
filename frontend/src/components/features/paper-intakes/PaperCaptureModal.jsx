@@ -21,6 +21,7 @@ export default function PaperCaptureModal({
 }) {
   const formId = useId();
   const access = useAccess();
+  const canRegisterPatients = access.can("patients.register");
   const [searchText, setSearchText] = useState("");
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState([]);
@@ -38,11 +39,12 @@ export default function PaperCaptureModal({
     : selectedPatient?.name || "";
 
   useEffect(() => {
-    if (!open || isAddingPages) return undefined;
+    if (!open || isAddingPages || selectedPatient) return undefined;
     const query = searchText.trim();
     if (query.length < 2) {
       setResults([]);
       setSearchError("");
+      setSearching(false);
       return undefined;
     }
 
@@ -52,7 +54,7 @@ export default function PaperCaptureModal({
       setSearchError("");
       try {
         let items = [];
-        if (role === "rhu" && access.can("patients.register")) {
+        if (role === "rhu" && canRegisterPatients) {
           const rows = await searchPatientsForCheckIn(query);
           items = (rows || []).map((row) => ({
             id: row.id,
@@ -84,7 +86,7 @@ export default function PaperCaptureModal({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, isAddingPages, searchText, role, access]);
+  }, [open, isAddingPages, selectedPatient, searchText, role, canRegisterPatients]);
 
   if (!open) return null;
 
