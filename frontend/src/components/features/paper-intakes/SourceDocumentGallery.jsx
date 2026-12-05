@@ -91,10 +91,11 @@ export default function SourceDocumentGallery({ intake }) {
       {viewerIndex !== null
         ? createPortal(
             <div
-              className="fixed inset-0 z-[85] flex items-center justify-center bg-black/80 p-3 sm:p-6"
+              className="fixed inset-0 z-[10040] flex items-center justify-center bg-black/80 p-3 sm:p-6"
               role="dialog"
               aria-modal="true"
               aria-label="Source Document Viewer"
+              onMouseDown={(e) => e.stopPropagation()}
               onClick={() => setViewerIndex(null)}
             >
               <div

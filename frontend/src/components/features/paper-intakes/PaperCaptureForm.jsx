@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertCircle,
   ArrowDown,
@@ -19,6 +20,7 @@ import {
   createPaperIntake,
   uploadPaperIntakePage,
 } from "../../../services/paperIntakeService";
+import LiveCameraModal from "./LiveCameraModal";
 import {
   formatFileSize,
   MAX_PAPER_PAGES,
@@ -77,6 +79,7 @@ export default function PaperCaptureForm({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const [previewPage, setPreviewPage] = useState(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
 
   useEffect(() => {
     pagesRef.current = pages;
@@ -313,7 +316,7 @@ export default function PaperCaptureForm({
               Paper Form Photos ({(Number(existingPageCount) || 0) + pages.length}/{MAX_PAPER_PAGES})
             </p>
             <p className="text-[11px] text-neutral-500">
-              Snap front &amp; back of the ITR or extra sheets. Photos are compressed automatically and GPS data is removed.
+              Snap front &amp; back of the ITR or extra sheets.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -344,7 +347,13 @@ export default function PaperCaptureForm({
             <button
               type="button"
               disabled={busy || pages.length >= maxNewPages}
-              onClick={() => cameraInputRef.current?.click()}
+              onClick={() => {
+                if (typeof navigator !== "undefined" && navigator.mediaDevices?.getUserMedia) {
+                  setCameraOpen(true);
+                } else {
+                  cameraInputRef.current?.click();
+                }
+              }}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink-700 px-3 text-xs font-semibold text-white transition-colors hover:bg-ink-600 disabled:bg-neutral-200 disabled:text-neutral-500"
             >
               <Camera size={14} aria-hidden="true" />
@@ -554,37 +563,52 @@ export default function PaperCaptureForm({
         </p>
       ) : null}
 
+      {/* Live webcam / device camera capture modal */}
+      <LiveCameraModal
+        open={cameraOpen}
+        remainingSlots={Math.max(0, maxNewPages - pages.length)}
+        currentCount={(Number(existingPageCount) || 0) + pages.length}
+        maxPages={MAX_PAPER_PAGES}
+        onCaptureFile={(file) => handleFilesSelected([file])}
+        onFallbackNative={() => cameraInputRef.current?.click()}
+        onClose={() => setCameraOpen(false)}
+      />
+
       {/* Quick legibility check lightbox */}
-      {previewPage ? (
-        <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setPreviewPage(null)}
-        >
-          <div
-            className="relative flex max-h-[90vh] max-w-3xl flex-col overflow-hidden rounded-xl bg-neutral-900 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-2.5 text-xs text-neutral-200">
-              <span>Readability Check · {previewPage.label || previewPage.originalName}</span>
-              <button
-                type="button"
-                onClick={() => setPreviewPage(null)}
-                className="rounded-md p-1 text-neutral-300 hover:bg-neutral-800 hover:text-white"
+      {previewPage
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-[10050] flex items-center justify-center bg-black/80 p-4"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => setPreviewPage(null)}
+            >
+              <div
+                className="relative flex max-h-[90vh] max-w-3xl flex-col overflow-hidden rounded-xl bg-neutral-900 shadow-2xl"
+                onClick={(e) => e.stopPropagation()}
               >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="flex-1 overflow-auto p-4">
-              <img
-                src={previewPage.fullPreviewUrl || previewPage.previewUrl}
-                alt="Paper preview"
-                style={{ transform: `rotate(${previewPage.rotation}deg)` }}
-                className="mx-auto max-h-[75vh] w-auto rounded object-contain"
-              />
-            </div>
-          </div>
-        </div>
-      ) : null}
+                <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-2.5 text-xs text-neutral-200">
+                  <span>Readability Check · {previewPage.label || previewPage.originalName}</span>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewPage(null)}
+                    className="rounded-md p-1 text-neutral-300 hover:bg-neutral-800 hover:text-white"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+                <div className="flex-1 overflow-auto p-4">
+                  <img
+                    src={previewPage.fullPreviewUrl || previewPage.previewUrl}
+                    alt="Paper preview"
+                    style={{ transform: `rotate(${previewPage.rotation}deg)` }}
+                    className="mx-auto max-h-[75vh] w-auto rounded object-contain"
+                  />
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </form>
   );
 }
