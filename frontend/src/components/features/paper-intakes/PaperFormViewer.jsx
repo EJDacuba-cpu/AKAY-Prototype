@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ChevronLeft,
   ChevronRight,
@@ -343,28 +344,32 @@ export default function PaperFormViewer({
         {renderViewerBody(false)}
       </div>
 
-      {fullscreen ? (
-        <div
-          className="fixed inset-0 z-[90] flex flex-col bg-black/95"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Paper form fullscreen viewer"
-        >
-          <div className="flex items-center justify-between border-b border-neutral-800 bg-neutral-900 px-4 py-2.5 text-xs text-neutral-200">
-            <span className="font-semibold">
-              Paper Consultation · {intake?.patient?.full_name || "Patient"} ({pages.length} page{pages.length === 1 ? "" : "s"})
-            </span>
-            <button
-              type="button"
-              onClick={() => setFullscreen(false)}
-              className="rounded-md bg-neutral-800 px-3 py-1 text-xs font-semibold text-white hover:bg-neutral-700"
+      {fullscreen
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-[10060] flex flex-col bg-black/95"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Paper form fullscreen viewer"
+              onMouseDown={(e) => e.stopPropagation()}
             >
-              Close Fullscreen
-            </button>
-          </div>
-          {renderViewerBody(true)}
-        </div>
-      ) : null}
+              <div className="flex items-center justify-between border-b border-neutral-800 bg-neutral-900 px-4 py-2.5 text-xs text-white">
+                <span className="font-semibold">
+                  Paper Consultation · {intake?.patient?.full_name || "Patient"} ({pages.length} page{pages.length === 1 ? "" : "s"})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFullscreen(false)}
+                  className="rounded-md bg-neutral-800 px-3 py-1 text-xs font-semibold text-white hover:bg-neutral-700"
+                >
+                  Close Fullscreen
+                </button>
+              </div>
+              {renderViewerBody(true)}
+            </div>,
+            document.body,
+          )
+        : null}
     </>
   );
 }
