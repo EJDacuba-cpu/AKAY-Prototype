@@ -108,5 +108,9 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('health-record-drafts', fn (Request $request) => Limit::perMinute(
             config('health_record_drafts.write_rate_limit_per_minute')
         )->by(($request->user()?->id ?: 'guest').'|'.$request->ip()));
+        RateLimiter::for('paper-intakes', fn (Request $request) => Limit::perMinute(60)
+            ->by('paper-intakes:'.($request->user()?->id ?: 'guest').'|'.$request->ip()));
+        RateLimiter::for('paper-intake-uploads', fn (Request $request) => Limit::perMinute(90)
+            ->by('paper-intake-uploads:'.($request->user()?->id ?: 'guest').'|'.$request->ip()));
     }
 }

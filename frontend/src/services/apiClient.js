@@ -419,3 +419,96 @@ export function isConnectionError(error = {}) {
       [502, 503, 504].includes(Number(error.status)),
   );
 }
+
+/**
+ * Multipart upload with real upload progress via XMLHttpRequest and the same
+ * Bearer + X-Working-Facility headers and error normalization as apiRequest.
+ */
+export async function apiUpload(endpoint, formData, { onProgress, signal, timeoutMs = 90000 } = {}) {
+  signal?.throwIfAborted();
+  if (authRecoveryError) throw authRecoveryError;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw createOfflineError();
+  }
+
+  const url = endpoint.startsWith("http")
+    ? endpoint
+    : `${API_BASE_URL}${endpoint.startsWith("/") ? endpoint : `/${endpoint}`}`;
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url, true);
+    xhr.timeout = timeoutMs;
+    xhr.setRequestHeader("Accept", "application/json");
+    if (accessToken) {
+      xhr.setRequestHeader("Authorization", `Bearer ${accessToken}`);
+      if (authenticatedUser?.working_facility_key) {
+        xhr.setRequestHeader("X-Working-Facility", authenticatedUser.working_facility_key);
+      }
+    }
+
+    const onAbort = () => {
+      xhr.abort();
+      reject(signal.reason || new DOMException("Upload cancelled.", "AbortError"));
+    };
+    if (signal) {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    const cleanup = () => {
+      if (signal) signal.removeEventListener("abort", onAbort);
+    };
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && typeof onProgress === "function") {
+        const pct = Math.min(100, Math.round((event.loaded / event.total) * 100));
+        onProgress(pct);
+      }
+    };
+
+    xhr.ontimeout = () => {
+      cleanup();
+      reject(createTimeoutError());
+    };
+
+    xhr.onerror = () => {
+      cleanup();
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        reject(createOfflineError());
+        return;
+      }
+      const error = new Error(API_ERROR_MESSAGES.unreachable);
+      error.code = "NETWORK_ERROR";
+      error.isNetworkError = true;
+      reject(error);
+    };
+
+    xhr.onload = async () => {
+      cleanup();
+      let payload = {};
+      try {
+        payload = xhr.responseText ? JSON.parse(xhr.responseText) : {};
+      } catch {
+        payload = {};
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(100);
+        resolve(payload);
+        return;
+      }
+
+      const error = new Error(serverErrorMessage(payload));
+      error.status = xhr.status;
+      error.code = payload?.code || "";
+      error.errors = payload?.errors || {};
+      error.payload = payload;
+
+      if (isForcedSessionInvalidation(error.status, error.payload)) {
+        await invalidateFrontendSession(error);
+      }
+      reject(error);
+    };
+
+    xhr.send(formData);
+  });
+}

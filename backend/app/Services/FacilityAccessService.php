@@ -327,7 +327,7 @@ class FacilityAccessService
             ->whereIn('status', Referral::RECEIVED_OR_LATER_STATUSES)
             ->exists()
             || RhuVisitQueueEntry::query()
-                ->active()
+                ->activeOrAwaitingEncoding()
                 ->where('rural_health_unit_id', $user->rural_health_unit_id)
                 ->where('patient_id', $patient->id)
                 ->exists();

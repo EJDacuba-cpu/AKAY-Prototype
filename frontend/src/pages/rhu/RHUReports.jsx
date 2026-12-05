@@ -11,6 +11,7 @@ import {
 } from "../../components/common";
 import BhcReportCharts from "../../components/features/reports/BhcReportCharts";
 import BhcReportPeriodFilter from "../../components/features/reports/BhcReportPeriodFilter";
+import UnencodedReportsBanner from "../../components/features/paper-intakes/UnencodedReportsBanner";
 import ChildCareTclSection from "../../components/features/reports/ChildCareTclSection";
 import FamilyPlanningTclSection from "../../components/features/reports/FamilyPlanningTclSection";
 import MaternalCareTclSection from "../../components/features/reports/MaternalCareTclSection";
@@ -247,6 +248,8 @@ export default function RHUReports() {
               <RefreshingIndicator label="Updating reports..." />
             </div>
           ) : null}
+
+          <UnencodedReportsBanner role="rhu" period={period} />
 
           {isOverview ? (
             <RhuOverviewBento report={report} periodLabel={period.label} className="anim-stagger" />

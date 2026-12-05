@@ -14,6 +14,7 @@ function normalizeDraft(draft = {}) {
       ? String(draft.consultation_uuid).toLowerCase()
       : "",
     rhuVisitId: draft.rhu_visit_id ? String(draft.rhu_visit_id) : "",
+    paperIntakeId: draft.paper_intake_id || draft.paperIntakeId || "",
     patient: {
       id: draft.patient?.id ? String(draft.patient.id) : "",
       label: draft.patient?.label || "Patient",

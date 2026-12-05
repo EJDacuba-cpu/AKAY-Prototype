@@ -19,6 +19,8 @@ class RhuVisitQueueEntry extends Model
 
     public const STATUS_IN_CONSULTATION = 'in_consultation';
 
+    public const STATUS_AWAITING_ENCODING = 'awaiting_encoding';
+
     public const STATUS_CLOSED = 'closed';
 
     public const CLOSE_REASON_LEFT = 'left_before_consultation';
@@ -29,6 +31,9 @@ class RhuVisitQueueEntry extends Model
 
     /** Written only when a consultation is finalized (D11). Not a Close-visit modal reason. */
     public const CLOSE_REASON_COMPLETED = 'consultation_completed';
+
+    /** Written when a paper form is photographed to be encoded later (clears live queue without blocking future visits). */
+    public const CLOSE_REASON_CAPTURED_FOR_ENCODING = 'captured_for_encoding';
 
     public const CLOSE_REASONS = [
         self::CLOSE_REASON_LEFT,
@@ -87,5 +92,22 @@ class RhuVisitQueueEntry extends Model
     public function scopeActive(Builder $query): Builder
     {
         return $query->whereNull('closed_at');
+    }
+
+    public function scopeActiveOrAwaitingEncoding(Builder $query): Builder
+    {
+        return $query->where(function (Builder $inner): void {
+            $inner->whereNull('closed_at')
+                ->orWhere(function (Builder $paper): void {
+                    $paper->where('status', self::STATUS_AWAITING_ENCODING)
+                        ->where('close_reason', self::CLOSE_REASON_CAPTURED_FOR_ENCODING);
+                });
+        });
+    }
+
+    public function isAwaitingEncoding(): bool
+    {
+        return $this->status === self::STATUS_AWAITING_ENCODING
+            && $this->close_reason === self::CLOSE_REASON_CAPTURED_FOR_ENCODING;
     }
 }

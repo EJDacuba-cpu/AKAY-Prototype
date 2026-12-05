@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class HealthRecordDraft extends Model
 {
@@ -79,6 +80,11 @@ class HealthRecordDraft extends Model
     public function patient(): BelongsTo
     {
         return $this->belongsTo(Patient::class);
+    }
+
+    public function paperIntake(): HasOne
+    {
+        return $this->hasOne(PaperIntake::class, 'health_record_draft_id');
     }
 
     public function consumedHealthRecord(): BelongsTo

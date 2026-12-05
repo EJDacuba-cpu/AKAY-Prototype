@@ -479,6 +479,7 @@ function normalizeRecord(record = {}) {
     informant: record.informant || null,
     similarIllness: record.similar_illness || record.similarIllness || null,
     historySnapshot: record.history_snapshot || record.historySnapshot || null,
+    paperIntake: record.paper_intake || record.paperIntake || null,
   };
 }
 

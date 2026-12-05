@@ -2,6 +2,7 @@ import {
   Activity,
   Boxes,
   CalendarDays,
+  Camera,
   ClipboardList,
   FileText,
   House,
@@ -65,6 +66,11 @@ export const menuByRole = {
               path: "/bhc/patients?view=monitoring-requests",
             },
           ],
+        },
+        {
+          label: "For Encoding",
+          path: "/bhc/for-encoding",
+          icon: Camera,
         },
         { label: "Households", path: "/bhc/families", icon: House },
         {
@@ -140,6 +146,11 @@ export const menuByRole = {
             { label: "Today's Queue", path: "/rhu/patients?view=queue" },
             { label: "All Patients", path: "/rhu/patients?view=all" },
           ],
+        },
+        {
+          label: "For Encoding",
+          path: "/rhu/for-encoding",
+          icon: Camera,
         },
         {
           label: "Follow-ups",

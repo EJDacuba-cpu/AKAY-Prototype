@@ -85,4 +85,13 @@ class ActionPermissions
                     && in_array($permission, $assignment->permissions ?? [], true));
             });
     }
+
+    public static function rhuRecipients(int $rhuId, string $permission): Collection
+    {
+        return User::where('status', User::STATUS_ACTIVE)
+            ->where('role', User::ROLE_RHU)
+            ->where('rural_health_unit_id', $rhuId)
+            ->get()
+            ->filter(fn (User $user): bool => in_array($permission, self::home($user), true));
+    }
 }

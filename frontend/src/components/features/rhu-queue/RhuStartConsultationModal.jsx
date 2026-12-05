@@ -160,6 +160,22 @@ export default function RhuStartConsultationModal({
     <StartConsultationModal
       variant="rhu"
       overview={overview}
+      patientId={patientId}
+      patientName={patientName}
+      rhuVisitId={visitId}
+      allowPaperCapture={
+        (user?.permissions || []).includes("consultations.encode")
+        || (user?.permissions || []).includes("consultations.finalize")
+      }
+      onCapturePaperSaved={async () => {
+        await Promise.all([
+          client.invalidateQueries({ queryKey: queryKeys.rhuVisits() }),
+          client.invalidateQueries({ queryKey: queryKeys.paperIntakes("rhu") }),
+          client.invalidateQueries({ queryKey: ["paper-intake-summary", "rhu"] }),
+        ]);
+        toast.success(`Paper ITR saved for ${patientName || "this patient"}. Open For Encoding when ready.`);
+        onClose?.();
+      }}
       onCancel={onClose}
       onStart={handleStart}
     />

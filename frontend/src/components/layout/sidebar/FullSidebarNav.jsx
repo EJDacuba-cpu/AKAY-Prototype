@@ -125,7 +125,20 @@ export default function FullSidebarNav({ menuSections, isMenuActive, onNavigate 
                     strokeWidth={active ? 2.25 : 1.9}
                     className="shrink-0"
                   />
-                  <span className="truncate">{item.label}</span>
+                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  {item.badge?.count > 0 ? (
+                    <span
+                      className={`ml-auto inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                        item.badge.tone === "amber"
+                          ? "bg-amber-100 text-amber-900 ring-1 ring-amber-300"
+                          : active
+                            ? "bg-white/25 text-white"
+                            : "bg-neutral-200 text-neutral-700"
+                      }`}
+                    >
+                      {item.badge.count > 99 ? "99+" : item.badge.count}
+                    </span>
+                  ) : null}
                 </Link>
               );
             })}

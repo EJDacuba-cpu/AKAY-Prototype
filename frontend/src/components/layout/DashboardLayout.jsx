@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Menu } from "lucide-react";
+import { getPaperIntakeSummary } from "../../services/paperIntakeService";
+import { queryKeys } from "../../utils/queryKeys";
 import WorkingFacility from "./WorkingFacility";
 import { PatientRegistrationEntryProvider } from "../features/patients/PatientRegistrationEntry";
 import TopBarBreadcrumbs from "./TopBarBreadcrumbs";
@@ -84,9 +86,38 @@ export default function DashboardLayout({
   const { shouldShowRouteLoading } = useAkayLoadingLifecycle();
   const routeKey = location.pathname;
 
+  const currentUser = getCurrentUser();
+  const canSeePaperBadge =
+    (role === "bhc" || role === "rhu") &&
+    ((currentUser?.permissions || []).includes("consultations.encode") ||
+      (currentUser?.permissions || []).includes("consultations.finalize"));
+  const { data: paperSummary } = useQuery({
+    queryKey: queryKeys.paperIntakeSummary(role),
+    queryFn: () => getPaperIntakeSummary(),
+    enabled: canSeePaperBadge,
+    staleTime: 60_000,
+    retry: false,
+  });
+
   // Unassigned modules stay listed but locked, so every account keeps the same navigation layout.
   const menuSections = (menuByRole[role] || []).map(section => ({ ...section,
-    items: section.items.map((item) => applySidebarAccess(item, getCurrentUser(), navigationAllowed)),
+    items: section.items.map((item) => {
+      const accessed = applySidebarAccess(item, currentUser, navigationAllowed);
+      if (
+        !accessed.locked &&
+        (accessed.path === "/bhc/for-encoding" || accessed.path === "/rhu/for-encoding") &&
+        Number(paperSummary?.pending_total) > 0
+      ) {
+        return {
+          ...accessed,
+          badge: {
+            count: Number(paperSummary.pending_total),
+            tone: Number(paperSummary.overdue_amber) > 0 ? "amber" : "neutral",
+          },
+        };
+      }
+      return accessed;
+    }),
   }));
   const user = getCurrentUser() || {
     name: "AKAY User",

@@ -19,6 +19,9 @@ class HealthRecordDraftPayloadService
         // a real column for lookup. Optional, so drafts saved before it existed
         // still decrypt - sanitize() runs on READ as well as write.
         'consultationUuid' => self::SCALAR,
+        // Linked paper consultation intake ("Snap Paper Form, Encode Later").
+        'paperIntakeId' => self::SCALAR,
+        'paperVerified' => self::SCALAR,
         // Marks a draft as the BHC general v2 flow. Optional: legacy drafts never carry it.
         'consultationWorkflow' => self::SCALAR,
         'receivingRhuId' => self::SCALAR,
@@ -855,6 +858,8 @@ class HealthRecordDraftPayloadService
             'payload.similarIllness.who' => ['nullable', 'string', 'max:150'],
             'payload.similarIllness.note' => ['nullable', 'string', 'max:500'],
             'payload.consultationUuid' => ['nullable', 'uuid'],
+            'payload.paperIntakeId' => ['nullable', 'uuid'],
+            'payload.paperVerified' => ['nullable', 'boolean'],
             'payload.consultationWorkflow' => ['nullable', Rule::in([HealthRecord::WORKFLOW_BHC_GENERAL_V2, HealthRecord::WORKFLOW_RHU_ITR_V1])],
             'payload.consultationMode' => ['nullable', 'in:general,program'],
             'payload.wizardPhase' => ['nullable', 'in:program,form,next,review'],

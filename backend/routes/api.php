@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\MedicineController;
 use App\Http\Controllers\Api\MonitoringHandoffController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\NutritionCareController;
+use App\Http\Controllers\Api\PaperIntakeController;
 use App\Http\Controllers\Api\PasswordResetRequestController;
 use App\Http\Controllers\Api\PatientBackgroundController;
 use App\Http\Controllers\Api\PatientBackgroundHistoryController;
@@ -236,6 +237,36 @@ Route::middleware(['sensitive.no-store', 'auth:sanctum', 'auth.access-token', 'a
             ->middleware('throttle:health-record-drafts');
         Route::put('/health-record-drafts/{draft}', [HealthRecordDraftController::class, 'update'])
             ->middleware('throttle:health-record-drafts');
+
+        // Paper consultation intakes ("Snap Paper Form, Encode Later").
+        Route::get('/paper-intakes', [PaperIntakeController::class, 'index']);
+        Route::get('/paper-intakes/summary', [PaperIntakeController::class, 'summary']);
+        Route::post('/paper-intakes', [PaperIntakeController::class, 'store'])
+            ->middleware('throttle:paper-intakes');
+        Route::get('/paper-intakes/{paperIntake}', [PaperIntakeController::class, 'show'])->whereUuid('paperIntake');
+        Route::post('/paper-intakes/{paperIntake}/pages', [PaperIntakeController::class, 'storePage'])
+            ->whereUuid('paperIntake')
+            ->middleware('throttle:paper-intake-uploads');
+        Route::get('/paper-intakes/{paperIntake}/pages/{pageId}', [PaperIntakeController::class, 'showPage'])
+            ->whereUuid(['paperIntake', 'pageId']);
+        Route::patch('/paper-intakes/{paperIntake}/pages', [PaperIntakeController::class, 'updatePages'])
+            ->whereUuid('paperIntake')
+            ->middleware('throttle:paper-intakes');
+        Route::delete('/paper-intakes/{paperIntake}/pages/{pageId}', [PaperIntakeController::class, 'destroyPage'])
+            ->whereUuid(['paperIntake', 'pageId'])
+            ->middleware('throttle:paper-intakes');
+        Route::post('/paper-intakes/{paperIntake}/start-encoding', [PaperIntakeController::class, 'startEncoding'])
+            ->whereUuid('paperIntake')
+            ->middleware('throttle:paper-intakes');
+        Route::post('/paper-intakes/{paperIntake}/flag-recapture', [PaperIntakeController::class, 'flagRecapture'])
+            ->whereUuid('paperIntake')
+            ->middleware('throttle:paper-intakes');
+        Route::post('/paper-intakes/{paperIntake}/resolve-recapture', [PaperIntakeController::class, 'resolveRecapture'])
+            ->whereUuid('paperIntake')
+            ->middleware('throttle:paper-intakes');
+        Route::post('/paper-intakes/{paperIntake}/void', [PaperIntakeController::class, 'void'])
+            ->whereUuid('paperIntake')
+            ->middleware('throttle:paper-intakes');
         Route::get('/monitoring-handoff-requests', [MonitoringHandoffController::class, 'index']);
         Route::get('/monitoring-handoff-requests/{id}', [MonitoringHandoffController::class, 'show'])->whereNumber('id');
         Route::post('/monitoring-handoff-requests/{id}/link', [MonitoringHandoffController::class, 'link'])->whereNumber('id');
