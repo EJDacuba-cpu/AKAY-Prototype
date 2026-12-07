@@ -20,10 +20,10 @@ class ClearMockData extends Command
 {
     protected $signature = 'akay:clear-mock-data
         {--dry-run : List what would be cleared without deleting anything}
-        {--keep-files : Do not delete uploaded laboratory attachment files from storage}
+        {--keep-files : Do not delete uploaded laboratory attachment or paper consultation photo files from storage}
         {--force : Skip the confirmation prompt}';
 
-    protected $description = 'Delete all patients, health records, drafts, follow-ups, monitoring, referrals, inventory, notifications and logs. Keeps users and facilities.';
+    protected $description = 'Delete all patients, health records, paper consultations, drafts, follow-ups, monitoring, referrals, TB cases, inventory, notifications and logs. Keeps users and facilities.';
 
     /** Tables that survive the cleanup. */
     private const KEEP_TABLES = [
@@ -71,9 +71,11 @@ class ClearMockData extends Command
             return self::SUCCESS;
         }
 
+        $allForeignKeys = $this->foreignKeys($driver, $allTables);
+
         // Safety: a kept table must never reference a cleared table.
         $blocking = array_filter(
-            $this->foreignKeys($driver, $allTables),
+            $allForeignKeys,
             fn (array $fk) => in_array($fk['child'], self::KEEP_TABLES, true)
                 && in_array($fk['parent'], $clearTables, true)
         );
@@ -100,9 +102,15 @@ class ClearMockData extends Command
         $this->line('Preserved: '.implode(', ', array_values(array_intersect(self::KEEP_TABLES, $allTables))));
         $this->newLine();
 
-        $attachmentFiles = $this->option('keep-files') ? [] : $this->attachmentFiles($allTables);
-        if ($attachmentFiles !== []) {
-            $this->line(count($attachmentFiles).' laboratory attachment file(s) will be deleted from storage.');
+        $storageFiles = $this->option('keep-files') ? [] : $this->storageFiles($allTables);
+        if ($storageFiles !== []) {
+            $paperCount = count(array_filter($storageFiles, fn (array $f) => $f['source'] === 'paper'));
+            $labCount = count(array_filter($storageFiles, fn (array $f) => $f['source'] === 'laboratory'));
+            $parts = array_filter([
+                $paperCount ? "{$paperCount} paper consultation photo file(s)" : null,
+                $labCount ? "{$labCount} laboratory attachment file(s)" : null,
+            ]);
+            $this->line(implode(' and ', $parts).' will be deleted from storage.');
         }
 
         if ($this->option('dry-run')) {
@@ -119,14 +127,14 @@ class ClearMockData extends Command
         }
 
         try {
-            $this->truncate($driver, $clearTables);
+            $this->truncate($driver, $clearTables, $allForeignKeys);
         } catch (Throwable $e) {
             $this->error('Cleanup failed, nothing was committed: '.$e->getMessage());
 
             return self::FAILURE;
         }
 
-        $this->deleteFiles($attachmentFiles);
+        $this->deleteFiles($storageFiles);
 
         try {
             Cache::flush();
@@ -178,7 +186,11 @@ class ClearMockData extends Command
         return $fks;
     }
 
-    private function truncate(string $driver, array $tables): void
+    /**
+     * @param  list<string>  $tables
+     * @param  list<array{child: string, parent: string}>  $foreignKeys
+     */
+    private function truncate(string $driver, array $tables, array $foreignKeys = []): void
     {
         if ($driver === 'pgsql') {
             $list = implode(', ', array_map(fn ($t) => '"'.str_replace('"', '""', $t).'"', $tables));
@@ -189,49 +201,164 @@ class ClearMockData extends Command
             return;
         }
 
-        Schema::withoutForeignKeyConstraints(function () use ($tables) {
-            DB::transaction(function () use ($tables) {
-                foreach ($tables as $table) {
+        $ordered = $this->orderChildrenFirst($tables, $foreignKeys);
+
+        Schema::withoutForeignKeyConstraints(function () use ($ordered) {
+            DB::transaction(function () use ($ordered) {
+                foreach ($ordered as $table) {
                     DB::table($table)->delete();
                 }
                 if (collect(DB::select("select name from sqlite_master where name = 'sqlite_sequence'"))->isNotEmpty()) {
-                    DB::table('sqlite_sequence')->whereIn('name', $tables)->delete();
+                    DB::table('sqlite_sequence')->whereIn('name', $ordered)->delete();
                 }
             });
         });
     }
 
-    /** @return list<array{disk: string, path: string}> */
-    private function attachmentFiles(array $allTables): array
+    /**
+     * Orders tables so FK children are deleted before their parents (useful on
+     * SQLite when running inside an already-open transaction where PRAGMA
+     * foreign_keys cannot be toggled).
+     *
+     * @param  list<string>  $tables
+     * @param  list<array{child: string, parent: string}>  $foreignKeys
+     * @return list<string>
+     */
+    private function orderChildrenFirst(array $tables, array $foreignKeys): array
     {
-        if (! in_array('laboratory_attachments', $allTables, true)
-            || ! Schema::hasColumns('laboratory_attachments', ['disk', 'path'])) {
-            return [];
+        $tableSet = array_flip($tables);
+        $childrenOf = array_fill_keys($tables, []);
+        $remainingChildren = array_fill_keys($tables, 0);
+
+        foreach ($foreignKeys as $fk) {
+            $child = $fk['child'];
+            $parent = $fk['parent'];
+            if ($child === $parent || ! isset($tableSet[$child]) || ! isset($tableSet[$parent])) {
+                continue;
+            }
+            if (! in_array($child, $childrenOf[$parent], true)) {
+                $childrenOf[$parent][] = $child;
+                $remainingChildren[$parent]++;
+            }
         }
 
-        return DB::table('laboratory_attachments')
-            ->whereNotNull('path')
-            ->select('disk', 'path')
-            ->distinct()
-            ->get()
-            ->map(fn ($r) => ['disk' => $r->disk ?: config('filesystems.default'), 'path' => $r->path])
-            ->all();
+        $queue = [];
+        foreach ($tables as $table) {
+            if ($remainingChildren[$table] === 0) {
+                $queue[] = $table;
+            }
+        }
+
+        $parentsOf = array_fill_keys($tables, []);
+        foreach ($childrenOf as $parent => $children) {
+            foreach ($children as $child) {
+                $parentsOf[$child][] = $parent;
+            }
+        }
+
+        $ordered = [];
+        while ($queue !== []) {
+            $current = array_shift($queue);
+            $ordered[] = $current;
+            foreach ($parentsOf[$current] as $parent) {
+                $remainingChildren[$parent]--;
+                if ($remainingChildren[$parent] === 0) {
+                    $queue[] = $parent;
+                }
+            }
+        }
+
+        // Append any cyclic tables at the end (handled by withoutForeignKeyConstraints outside tx).
+        foreach ($tables as $table) {
+            if (! in_array($table, $ordered, true)) {
+                $ordered[] = $table;
+            }
+        }
+
+        return $ordered;
+    }
+
+    /** @return list<array{disk: string, path: string, source: string}> */
+    private function storageFiles(array $allTables): array
+    {
+        $files = [];
+        $seen = [];
+
+        $add = function (?string $disk, ?string $path, string $source) use (&$files, &$seen): void {
+            $trimmedPath = trim((string) $path);
+            if ($trimmedPath === '') {
+                return;
+            }
+            $resolvedDisk = trim((string) $disk) ?: (string) config('filesystems.default');
+            $key = $resolvedDisk.'|'.$trimmedPath;
+            if (isset($seen[$key])) {
+                return;
+            }
+            $seen[$key] = true;
+            $files[] = [
+                'disk' => $resolvedDisk,
+                'path' => $trimmedPath,
+                'source' => $source,
+            ];
+        };
+
+        if (in_array('paper_intake_pages', $allTables, true)
+            && Schema::hasColumns('paper_intake_pages', ['disk', 'path'])) {
+            $hasThumb = Schema::hasColumn('paper_intake_pages', 'thumb_path');
+            $hasPurged = Schema::hasColumn('paper_intake_pages', 'purged_at');
+
+            $query = DB::table('paper_intake_pages')
+                ->select(array_filter(['disk', 'path', $hasThumb ? 'thumb_path' : null]));
+            if ($hasPurged) {
+                $query->whereNull('purged_at');
+            }
+
+            foreach ($query->get() as $row) {
+                $add($row->disk, $row->path, 'paper');
+                if ($hasThumb && ! empty($row->thumb_path)) {
+                    $add($row->disk, $row->thumb_path, 'paper');
+                }
+            }
+        }
+
+        if (in_array('laboratory_attachments', $allTables, true)
+            && Schema::hasColumns('laboratory_attachments', ['disk', 'path'])) {
+            $hasPurged = Schema::hasColumn('laboratory_attachments', 'purged_at');
+            $query = DB::table('laboratory_attachments')
+                ->whereNotNull('path')
+                ->select('disk', 'path')
+                ->distinct();
+            if ($hasPurged) {
+                $query->whereNull('purged_at');
+            }
+
+            foreach ($query->get() as $row) {
+                $add($row->disk, $row->path, 'laboratory');
+            }
+        }
+
+        return $files;
     }
 
     private function deleteFiles(array $files): void
     {
         $failed = 0;
+        $firstError = null;
         foreach ($files as $file) {
             try {
                 Storage::disk($file['disk'])->delete($file['path']);
-            } catch (Throwable) {
+            } catch (Throwable $e) {
                 $failed++;
+                $firstError ??= $e->getMessage();
             }
         }
 
         if ($files !== []) {
             $deleted = count($files) - $failed;
-            $this->line("Deleted {$deleted} attachment file(s)".($failed ? ", {$failed} could not be removed." : '.'));
+            $this->line("Deleted {$deleted} storage file(s)".($failed ? ", {$failed} could not be removed." : '.'));
+            if ($firstError !== null) {
+                $this->warn('First storage cleanup error: '.$firstError);
+            }
         }
     }
 }

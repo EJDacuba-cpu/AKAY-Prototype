@@ -23,8 +23,12 @@ function withoutDependents(permissions, removed) {
   return permissions.filter(p => !gone.has(p));
 }
 
-export function setPermission(permissions, key, on) {
-  return on ? withRequirements([...permissions, key]) : withoutDependents(permissions, [key]);
+export function setPermission(permissions, key, on, locked = []) {
+  if (on) return withRequirements([...permissions, key]);
+  if (!locked.length) return withoutDependents(permissions, [key]);
+  const requiredLocked = withRequirements(locked);
+  if (requiredLocked.includes(key)) return withRequirements([...permissions, ...requiredLocked]);
+  return withRequirements([...withoutDependents(permissions, [key]), ...requiredLocked]);
 }
 
 /** Pre-save review rows. Added and Removed compare against the role defaults; Licensed marks licensed acts on a non-licensed role. */

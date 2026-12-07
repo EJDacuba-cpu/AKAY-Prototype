@@ -50,17 +50,22 @@ class StaffRolesTest extends TestCase
         $this->assertSame(['midwife', 'bhw', 'encoder', 'nurse', 'doctor', 'intake_staff'], array_column($api['roles'], 'key'));
         $midwife = $api['roles'][0];
         $this->assertSame(['key' => 'midwife', 'label' => 'Midwife', 'tier' => 'bhc', 'licensed' => true], array_intersect_key($midwife, array_flip(['key', 'label', 'tier', 'licensed'])));
-        $this->assertCount(11, $midwife['defaults']);
+        $this->assertSame(StaffRoles::available('bhc'), $midwife['defaults']);
+        $this->assertCount(14, $midwife['defaults']);
         $this->assertContains('inventory.manage', $midwife['defaults']);
+        $doctor = $api['roles'][4];
+        $this->assertSame('doctor', $doctor['key']);
+        $this->assertSame(StaffRoles::available('rhu'), $doctor['defaults']);
+        $this->assertCount(14, $doctor['defaults']);
         $this->assertSame(['bhc', 'rhu'], array_keys($api['available']));
     }
 
-    public function test_rhu_clinical_duties_are_available_and_not_default(): void
+    public function test_rhu_clinical_duties_are_available_and_default_only_for_doctor(): void
     {
         foreach (['consultations.encode', 'consultations.finalize', 'records.correct', 'rhu.intake', 'followups.manage', 'inventory.manage', 'items.dispense'] as $duty) {
             $this->assertContains($duty, StaffRoles::available('rhu'));
             $this->assertNotContains($duty, StaffRoles::defaults('nurse'));
-            $this->assertNotContains($duty, StaffRoles::defaults('doctor'));
+            $this->assertContains($duty, StaffRoles::defaults('doctor'));
         }
         $this->assertSame(['items.dispense' => ['inventory.view']], ActionPermissions::missingRequirements(['items.dispense']));
     }

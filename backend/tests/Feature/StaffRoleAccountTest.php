@@ -140,12 +140,12 @@ class StaffRoleAccountTest extends TestCase
             ->assertUnprocessable()->assertJsonFragment(['referrals.submit is not available to RHU accounts.']);
     }
 
-    public function test_rhu_clinical_duties_are_grantable_and_not_default(): void
+    public function test_rhu_clinical_duties_are_grantable_and_default_only_for_doctor(): void
     {
         foreach (['consultations.encode', 'consultations.finalize', 'records.correct', 'rhu.intake', 'followups.manage', 'items.dispense'] as $duty) {
             $this->assertContains($duty, StaffRoles::available('rhu'));
             $this->assertNotContains($duty, StaffRoles::defaults('nurse'));
-            $this->assertNotContains($duty, StaffRoles::defaults('doctor'));
+            $this->assertContains($duty, StaffRoles::defaults('doctor'));
         }
 
         $this->postJson('/api/users', $this->rhuPayload('nurse', [

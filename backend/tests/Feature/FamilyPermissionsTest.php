@@ -44,13 +44,18 @@ class FamilyPermissionsTest extends TestCase
         $this->assertFalse(ActionPermissions::allows($staff->fresh(), 'families.manage'));
     }
 
-    public function test_family_manage_requires_view_and_is_not_a_default_grant(): void
+    public function test_family_manage_requires_view_and_is_default_only_for_midwife(): void
     {
         $this->assertSame(['families.manage' => ['families.view']], ActionPermissions::missingRequirements(['families.manage']));
         $this->postJson('/api/users', $this->payload(['families.manage']))->assertUnprocessable()->assertJsonValidationErrors('permissions');
-        foreach (StaffRoles::ROLES as $role) {
-            $this->assertNotContains('families.view', $role['defaults']);
-            $this->assertNotContains('families.manage', $role['defaults']);
+        foreach (StaffRoles::ROLES as $key => $role) {
+            if ($key === 'midwife') {
+                $this->assertContains('families.view', $role['defaults']);
+                $this->assertContains('families.manage', $role['defaults']);
+            } else {
+                $this->assertNotContains('families.view', $role['defaults']);
+                $this->assertNotContains('families.manage', $role['defaults']);
+            }
         }
     }
 

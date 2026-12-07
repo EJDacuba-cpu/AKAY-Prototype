@@ -38,6 +38,13 @@ test("defaults and available duties come from the API data", () => {
   assert.deepEqual(availableDuties(rolesData, "admin"), []);
 });
 
+test("Midwife and Doctor presets include every duty available at their facility tier", () => {
+  assert.deepEqual(roleDefaults(rolesData, "midwife").slice().sort(), availableDuties(rolesData, "bhc").slice().sort());
+  assert.deepEqual(roleDefaults(rolesData, "doctor").slice().sort(), availableDuties(rolesData, "rhu").slice().sort());
+  assert.equal(needsReplaceConfirm(rolesData, "midwife", roleDefaults(rolesData, "midwife")), false);
+  assert.equal(needsReplaceConfirm(rolesData, "doctor", roleDefaults(rolesData, "doctor")), false);
+});
+
 test("licensed duties are flagged only for non-licensed roles", () => {
   assert.deepEqual(licensedGrants(rolesData, "encoder", ["consultations.finalize", "patients.register"]), ["consultations.finalize"]);
   assert.deepEqual(licensedGrants(rolesData, "midwife", ["consultations.finalize"]), []);
