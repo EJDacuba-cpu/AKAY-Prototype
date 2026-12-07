@@ -10,25 +10,27 @@ use App\Models\User;
  */
 class StaffRoles
 {
-    private const MIDWIFE_DEFAULTS = ['patients.register', 'consultations.encode', 'consultations.finalize', 'clinical.history', 'records.correct', 'followups.manage', 'referrals.submit', 'inventory.view', 'inventory.manage', 'items.dispense', 'reports.view'];
+    /** Duties that work at each facility tier; the rest have no screen there. */
+    public const AVAILABLE = [
+        User::ROLE_BHC => ['patients.register', 'consultations.encode', 'consultations.finalize', 'clinical.history', 'clinical.background.update', 'records.correct', 'followups.manage', 'referrals.submit', 'inventory.view', 'inventory.manage', 'items.dispense', 'reports.view', 'families.view', 'families.manage'],
+        User::ROLE_RHU => ['patients.register', 'consultations.encode', 'consultations.finalize', 'clinical.history', 'records.correct', 'followups.manage', 'inventory.view', 'inventory.manage', 'items.dispense', 'reports.view', 'rhu.manage', 'rhu.intake', 'rhu.providers.manage', 'conditions.confirm'],
+    ];
 
-    private const RHU_DEFAULTS = ['patients.register', 'clinical.history', 'rhu.manage', 'rhu.providers.manage', 'conditions.confirm', 'inventory.view', 'reports.view'];
+    private const MIDWIFE_DEFAULTS = self::AVAILABLE[User::ROLE_BHC];
+
+    private const DOCTOR_DEFAULTS = self::AVAILABLE[User::ROLE_RHU];
+
+    private const RHU_NURSE_DEFAULTS = ['patients.register', 'clinical.history', 'rhu.manage', 'rhu.providers.manage', 'conditions.confirm', 'inventory.view', 'reports.view'];
 
     public const ROLES = [
         'midwife' => ['label' => 'Midwife', 'tier' => User::ROLE_BHC, 'licensed' => true, 'defaults' => self::MIDWIFE_DEFAULTS],
         'bhw' => ['label' => 'BHW', 'tier' => User::ROLE_BHC, 'licensed' => false, 'defaults' => ['patients.register']],
         'encoder' => ['label' => 'Encoder', 'tier' => User::ROLE_BHC, 'licensed' => false, 'defaults' => ['patients.register', 'consultations.encode', 'inventory.view']],
-        'nurse' => ['label' => 'Nurse', 'tier' => User::ROLE_RHU, 'licensed' => true, 'defaults' => self::RHU_DEFAULTS],
-        'doctor' => ['label' => 'Doctor', 'tier' => User::ROLE_RHU, 'licensed' => true, 'defaults' => self::RHU_DEFAULTS],
+        'nurse' => ['label' => 'Nurse', 'tier' => User::ROLE_RHU, 'licensed' => true, 'defaults' => self::RHU_NURSE_DEFAULTS],
+        'doctor' => ['label' => 'Doctor', 'tier' => User::ROLE_RHU, 'licensed' => true, 'defaults' => self::DOCTOR_DEFAULTS],
         // Front desk: scans arrivals, checks in walk-ins, sees medicines. No clinical history by default.
         // Not "rhu_staff": that was the legacy users.role value the bhc/rhu rename migration rewrites.
         'intake_staff' => ['label' => 'RHU Staff', 'tier' => User::ROLE_RHU, 'licensed' => false, 'defaults' => ['patients.register', 'rhu.intake', 'inventory.view']],
-    ];
-
-    /** Duties that work at each facility tier; the rest have no screen there. */
-    public const AVAILABLE = [
-        User::ROLE_BHC => ['patients.register', 'consultations.encode', 'consultations.finalize', 'clinical.history', 'clinical.background.update', 'records.correct', 'followups.manage', 'referrals.submit', 'inventory.view', 'inventory.manage', 'items.dispense', 'reports.view', 'families.view', 'families.manage'],
-        User::ROLE_RHU => ['patients.register', 'consultations.encode', 'consultations.finalize', 'clinical.history', 'records.correct', 'followups.manage', 'inventory.view', 'inventory.manage', 'items.dispense', 'reports.view', 'rhu.manage', 'rhu.intake', 'rhu.providers.manage', 'conditions.confirm'],
     ];
 
     public static function keys(): array

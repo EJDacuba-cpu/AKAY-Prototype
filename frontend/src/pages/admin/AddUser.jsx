@@ -97,7 +97,8 @@ export default function AddUser() {
       if (response) {
         const u = unwrapData(response);
         // Accounts saved before roles existed hold no role; Role & Access asks for one before saving.
-        const permissions = withRequirements(u.permissions ?? roleDefaults(roles, u.staff_role));
+        const rolePreset = roleDefaults(roles, u.staff_role);
+        const permissions = withRequirements([...(u.permissions ?? rolePreset), ...rolePreset]);
         setForm({ ...empty, name: u.name, email: u.email, contact_number: u.contact_number || "", role: u.role, staff_role: u.staff_role || "", specialization: u.specialization || "", prc_license_number: u.prc_license_number || "", permissions, barangay_health_center_id: u.barangay_health_center_id, rural_health_unit_id: u.rural_health_unit_id });
         setOriginalTier(u.role);
       } else {
@@ -228,7 +229,8 @@ export default function AddUser() {
   }
 
   function changeAccess(key, on) {
-    setForm(f => ({ ...f, permissions: setPermission(f.permissions, key, on) }));
+    if (!on && defaults.includes(key)) return;
+    setForm(f => ({ ...f, permissions: setPermission(f.permissions, key, on, defaults) }));
     setConfirmed(false);
     setErrors(e => ({ ...e, permissions: undefined }));
   }

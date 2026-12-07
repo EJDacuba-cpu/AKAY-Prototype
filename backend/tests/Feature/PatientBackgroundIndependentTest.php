@@ -206,8 +206,12 @@ class PatientBackgroundIndependentTest extends TestCase
         $this->patchJson('/api/users/'.$this->staff->id, ['permissions' => ['clinical.history'], 'permissions_confirmed' => true])->assertOk();
         $this->actingAs($this->staff->fresh(), 'sanctum');
         $this->save()->assertForbidden();
-        foreach (StaffRoles::ROLES as $role) {
-            $this->assertNotContains('clinical.background.update', $role['defaults']);
+        foreach (StaffRoles::ROLES as $key => $role) {
+            if ($key === 'midwife') {
+                $this->assertContains('clinical.background.update', $role['defaults']);
+            } else {
+                $this->assertNotContains('clinical.background.update', $role['defaults']);
+            }
         }
     }
 }

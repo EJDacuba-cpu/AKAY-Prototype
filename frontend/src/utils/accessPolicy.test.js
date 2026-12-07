@@ -16,6 +16,20 @@ test("unticking a requirement drops the duties that depend on it", () => {
   assert.deepEqual(next, ["patients.register"]);
 });
 
+test("locked preset duties cannot be unchecked directly or via dependency cascading", () => {
+  assert.deepEqual(setPermission(encoder, "patients.register", false, encoder), encoder);
+  assert.deepEqual(setPermission(["inventory.view", "inventory.manage"], "inventory.view", false, ["inventory.manage"]), ["inventory.view", "inventory.manage"]);
+
+  const withExtra = setPermission(encoder, "inventory.manage", true, encoder);
+  assert.ok(withExtra.includes("inventory.manage"));
+  assert.deepEqual(setPermission(withExtra, "inventory.manage", false, encoder), encoder);
+
+  const withOptionalPair = setPermission(encoder, "consultations.finalize", true, encoder);
+  assert.ok(withOptionalPair.includes("clinical.history"));
+  assert.ok(withOptionalPair.includes("consultations.finalize"));
+  assert.deepEqual(setPermission(withOptionalPair, "clinical.history", false, encoder), encoder);
+});
+
 test("review marks added and licensed duties against the role defaults", () => {
   const permissions = [...encoder.slice(1), "inventory.manage", "clinical.history", "consultations.finalize"];
   const review = reviewPermissions({ permissions, defaults: encoder, licensedRole: false });
@@ -44,10 +58,10 @@ test("Patient Background editing is an explicit duty that needs history reading"
   assert.ok(NURSE_ASSIGNMENT_DUTIES.includes("clinical.background.update"));
 });
 
-test("no role or suggestion grants Patient Background editing implicitly", () => {
+test("Patient Background editing is default only for Midwife and never in nurse suggestions", () => {
   assert.equal(suggestedNurseDuties().includes("clinical.background.update"), false);
   assert.ok(suggestedNurseDuties().includes("clinical.history"));
-  rolesData.roles.forEach(role => assert.equal(role.defaults.includes("clinical.background.update"), false, role.key));
+  rolesData.roles.forEach(role => assert.equal(role.defaults.includes("clinical.background.update"), role.key === "midwife", role.key));
   assert.ok(rolesData.available.bhc.includes("clinical.background.update"));
   assert.equal(rolesData.available.rhu.includes("clinical.background.update"), false);
 });
