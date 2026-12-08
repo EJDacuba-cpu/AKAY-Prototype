@@ -20,6 +20,8 @@ class BhcHouseholdsTest extends TestCase
 {
     use RefreshDatabase;
 
+    private int $patientSequence = 0;
+
     protected function tearDown(): void
     {
         Carbon::setTestNow();
@@ -41,8 +43,9 @@ class BhcHouseholdsTest extends TestCase
         if (($household['kind'] ?? '') === 'new' && ! array_key_exists('address', $household)) {
             $household['address'] = $this->address();
         }
+        $this->patientSequence++;
 
-        return $this->postJson('/api/patients', [...['first_name' => 'Adult', 'last_name' => 'Patient', 'sex' => 'Female', 'birthdate' => '1990-01-01'], ...$patient, 'household' => $household]);
+        return $this->postJson('/api/patients', [...['first_name' => 'Adult'.$this->patientSequence, 'last_name' => 'Patient'.$this->patientSequence, 'sex' => 'Female', 'birthdate' => '1990-01-01'], ...$patient, 'household' => $household]);
     }
 
     private function address(): array

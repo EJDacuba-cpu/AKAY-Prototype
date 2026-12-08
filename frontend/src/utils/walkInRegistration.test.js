@@ -42,12 +42,12 @@ test('a possible-duplicate 409 becomes a prompt with display-ready matches', () 
   const error = {
     status: 409,
     code: 'POSSIBLE_DUPLICATE_PATIENT',
-    payload: { matches: [{ id: 7, full_name: 'Ana Cruz', birthdate: '1990-01-01', active_visit_id: 3 }, { id: 8, full_name: 'Ana B. Cruz', birthdate: null, active_visit_id: null }] },
+    payload: { matches: [{ id: 7, full_name: 'Ana Cruz', birthdate: '1990-01-01', sex: 'Female', active_visit_id: 3 }, { id: 8, full_name: 'Ana B. Cruz', birthdate: null, active_visit_id: null }] },
   };
   assert.deepEqual(duplicatePrompt(error), {
     matches: [
-      { id: 7, fullName: 'Ana Cruz', birthdate: '1990-01-01', activeVisitId: 3 },
-      { id: 8, fullName: 'Ana B. Cruz', birthdate: null, activeVisitId: null },
+      { id: 7, fullName: 'Ana Cruz', birthdate: '1990-01-01', sex: 'Female', activeVisitId: 3 },
+      { id: 8, fullName: 'Ana B. Cruz', birthdate: null, sex: null, activeVisitId: null },
     ],
   });
 });

@@ -14,6 +14,8 @@ class RelationshipLabelsTest extends TestCase
 {
     use RefreshDatabase;
 
+    private int $patientSequence = 0;
+
     private function staff(): User
     {
         $facility = BarangayHealthCenter::create(['name' => 'Labels BHC '.uniqid()]);
@@ -30,7 +32,9 @@ class RelationshipLabelsTest extends TestCase
 
     private function register(array $household, array $patient = [])
     {
-        return $this->postJson('/api/patients', [...['first_name' => 'Adult', 'last_name' => 'Patient', 'sex' => 'Female', 'birthdate' => '1990-01-01'], ...$patient, 'household' => $household]);
+        $this->patientSequence++;
+
+        return $this->postJson('/api/patients', [...['first_name' => 'Adult'.$this->patientSequence, 'last_name' => 'Patient'.$this->patientSequence, 'sex' => 'Female', 'birthdate' => '1990-01-01'], ...$patient, 'household' => $household]);
     }
 
     private function newHead(): array

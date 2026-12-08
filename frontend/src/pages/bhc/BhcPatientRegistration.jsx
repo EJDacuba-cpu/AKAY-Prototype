@@ -55,7 +55,7 @@ function RegistrationSource({patientId,scope,role='bhc',...props}) {
       ? {...data,household:householdPayload(connection,registry),
         ...(replacement ? {head_replacement:{household_id:replacement.householdId,head_patient_id:replacement.headPatientId,relationships:replacement.relationships,version:registry.households.find(item=>item.id === replacement.householdId)?.version}} : {})}
       : {...data};
-    const payload=role === 'rhu' && !id ? withDuplicateConfirm(base, options.confirmDuplicate) : base;
+    const payload=!id ? withDuplicateConfirm(base, options.confirmDuplicate) : base;
     // A recovered household revision must not silently advance after refetch.
     if (householdEnabled && connection?.kind === 'existing' && Number.isInteger(options.householdVersion)) {
       payload.household.version = options.householdVersion;

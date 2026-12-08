@@ -20,12 +20,17 @@ return new class extends Migration
             });
         }
 
-        try {
-            Schema::table('medicine_expiry_groups', function (Blueprint $table): void {
-                $table->dropUnique('medicine_expiry_group_date_unique');
-            });
-        } catch (Throwable) {
-            // Already removed on fresh installs that never created the merge unique.
+        if (DB::getDriverName() === 'pgsql') {
+            // Avoid a failed DDL inside PostgreSQL's migration transaction (25P02).
+            DB::statement('ALTER TABLE medicine_expiry_groups DROP CONSTRAINT IF EXISTS medicine_expiry_group_date_unique');
+        } else {
+            try {
+                Schema::table('medicine_expiry_groups', function (Blueprint $table): void {
+                    $table->dropUnique('medicine_expiry_group_date_unique');
+                });
+            } catch (Throwable) {
+                // Already removed on fresh installs that never created the merge unique.
+            }
         }
 
         DB::statement('DROP INDEX IF EXISTS medicine_expiry_group_date_unique');
