@@ -78,14 +78,17 @@ class PatientRegistrationDraftTest extends TestCase
 
     public function test_duplicate_confirmation_is_rechecked_and_never_restored_as_preapproved(): void
     {
-        $this->actingAs($this->actor('rhu'), 'sanctum')->postJson('/api/patients', $this->body())->assertCreated();
-        $draft = $this->draft();
-        $headers = $this->headers($draft);
-        $this->postJson('/api/patients', $this->body(), $headers)->assertConflict()->assertJsonPath('code', 'POSSIBLE_DUPLICATE_PATIENT');
-        $this->assertDatabaseHas('form_drafts', ['public_id' => $draft['id'], 'status' => 'active']);
-        $this->postJson('/api/patients', [...$this->body(), 'confirm_possible_duplicate' => true], $headers)->assertCreated();
-        $this->assertSame(2, Patient::count());
-        $this->assertDatabaseHas('form_drafts', ['public_id' => $draft['id'], 'status' => 'consumed']);
+        foreach (['bhc', 'rhu'] as $index => $role) {
+            $this->actingAs($this->actor($role), 'sanctum');
+            $this->postJson('/api/patients', $this->body())->assertCreated();
+            $draft = $this->draft();
+            $headers = $this->headers($draft);
+            $this->postJson('/api/patients', $this->body(), $headers)->assertConflict()->assertJsonPath('code', 'POSSIBLE_DUPLICATE_PATIENT');
+            $this->assertDatabaseHas('form_drafts', ['public_id' => $draft['id'], 'status' => 'active']);
+            $this->postJson('/api/patients', [...$this->body(), 'confirm_possible_duplicate' => true], $headers)->assertCreated();
+            $this->assertSame(($index + 1) * 2, Patient::count());
+            $this->assertDatabaseHas('form_drafts', ['public_id' => $draft['id'], 'status' => 'consumed']);
+        }
     }
 
     public function test_rhu_registration_draft_accepts_auto_fsn_existing_household_and_walk_in_shapes(): void

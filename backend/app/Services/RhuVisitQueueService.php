@@ -739,28 +739,29 @@ class RhuVisitQueueService
     }
 
     /**
-     * Active patients this RHU can see with the same first name, last name
-     * (trimmed, case-insensitive) and birthdate. Without a birthdate nothing is
-     * matched: a name alone is not enough to call someone a duplicate.
+     * Active patients this RHU can see with matching first name, middle name
+     * (blank- and initial-tolerant), last name, birthdate, and sex. Without
+     * a birthdate or sex nothing is matched.
      *
      * @return list<array{patient: Patient, active_visit_id: int|null}>
      */
-    public function findPossibleDuplicates(User $user, string $firstName, string $lastName, ?string $birthdate): array
-    {
+    public function findPossibleDuplicates(
+        User $user,
+        string $firstName,
+        string $lastName,
+        ?string $birthdate,
+        ?string $middleName = null,
+        ?string $sex = null
+    ): array {
         $rhuId = $this->authorizeRhuUser($user);
-        if ($birthdate === null || trim($birthdate) === '') {
-            return [];
-        }
-
-        $matches = Patient::query()
-            ->where('rural_health_unit_id', $rhuId)
-            ->where(fn ($inactive) => $inactive->whereNull('status')->orWhere('status', '!=', 'inactive'))
-            ->whereRaw('lower(trim(first_name)) = ?', [mb_strtolower(trim($firstName))])
-            ->whereRaw('lower(trim(last_name)) = ?', [mb_strtolower(trim($lastName))])
-            ->whereDate('birthdate', Carbon::parse($birthdate)->toDateString())
-            ->orderBy('id')
-            ->limit(5)
-            ->get();
+        $matches = app(PatientDuplicateCheckService::class)->findForRhu(
+            $rhuId,
+            $firstName,
+            $middleName,
+            $lastName,
+            $birthdate,
+            $sex
+        );
 
         return $this->withActiveVisitIds($rhuId, $matches);
     }

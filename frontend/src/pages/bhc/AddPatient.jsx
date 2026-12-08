@@ -5,8 +5,8 @@ import { createPortal } from "react-dom";
 import { Link, Navigate, useBlocker, useLocation, useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   ArrowLeft,
-  
   Check,
   ChevronDown,
   ClipboardList,
@@ -30,7 +30,7 @@ import {
   isInfantPatient,
   formatFullName,
 } from "../../utils/patientUtils";
-import { validatePatientForm } from "../../utils/patientProfile";
+import { formatShortDate, validatePatientForm } from "../../utils/patientProfile";
 import {
   SectionHeader,
   PhilippineContactInput,
@@ -460,7 +460,7 @@ function handleBirthDateChange(valueOrEvent) {
       setHeadReplacement(null);
       setModals({ ...modals, confirm: false, success: true });
     } catch (error) {
-      const prompt = role === "rhu" ? duplicatePrompt(error) : null;
+      const prompt = role === "rhu" || role === "bhc" ? duplicatePrompt(error) : null;
       if (prompt) {
         setDuplicates(prompt);
         setModals((current) => ({ ...current, confirm: false }));
@@ -502,6 +502,21 @@ function handleBirthDateChange(valueOrEvent) {
       }
     } finally {
       setCheckingIn(false);
+    }
+  }
+
+  async function openExistingMatch(match) {
+    if (saving) return;
+    setSaving(true);
+    try {
+      if (recoveryEnabled) {
+        try { await draft.discard(); } catch { /* best effort before navigating away */ }
+        draft.engine?.close();
+      }
+      setDuplicates(null);
+      navigate(`${patientsPath}/${match.id}`);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -962,19 +977,81 @@ function handleBirthDateChange(valueOrEvent) {
         </>}
       ><p>{householdEnabled ? "Save this patient's details and household connection?" : "Save this patient's details?"}</p></ModalShell>}
       {duplicates && <ModalShell
-        title="Possible duplicate patient" appearance="plain"
+        title="Possible duplicate patient"
+        subtitle={duplicates.matches.length === 1
+          ? "1 matching record found"
+          : `${duplicates.matches.length} matching records found`}
+        icon={<AlertTriangle size={15} strokeWidth={2.2} aria-hidden="true" />}
+        appearance="plain"
+        size="lg"
+        closeDisabled={saving}
         onClose={() => setDuplicates(null)}
+        footerLeading="Only register anyway if this is a different person."
         footer={<>
-          <Button type="button" variant="ghost" onClick={() => setDuplicates(null)}>Cancel</Button>
-          <Button type="button" disabled={saving} onClick={() => { setDuplicates(null); handleSubmit({ confirmDuplicate: true }); }}>Register anyway</Button>
+          <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setDuplicates(null)}>Cancel</Button>
+          <Button type="button" variant="secondary" size="sm" disabled={saving} onClick={() => { setDuplicates(null); handleSubmit({ confirmDuplicate: true }); }}>Register anyway</Button>
         </>}
       >
-        <p>This RHU already has a patient with the same name and birthdate. Use the existing record to avoid a duplicate.</p>
-        <ul>{duplicates.matches.map((match) => <li key={match.id}>
-          {match.fullName}{match.birthdate ? `, born ${match.birthdate}` : ""}
-          {match.activeVisitId ? " — already in today's queue" : ""}
-          {" "}<Button type="button" variant="ghost" disabled={saving} onClick={() => checkInMatch(match)}>{match.activeVisitId ? "Back to queue" : "Use this patient"}</Button>
-        </li>)}</ul>
+        <div className="space-y-4">
+          <p className="text-[13px] leading-relaxed text-neutral-600">
+            {role === "bhc"
+              ? "This BHC already has a patient with the same name, birthdate, and sex. Use the existing record to avoid a duplicate."
+              : "This RHU already has a patient with the same name, birthdate, and sex. Use the existing record to avoid a duplicate."}
+          </p>
+          <ul className="space-y-2.5">
+            {duplicates.matches.map((match, index) => (
+              <li
+                key={match.id}
+                className="flex flex-col gap-3 rounded-xl border border-neutral-200 bg-neutral-50/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-ink-900">
+                    {match.fullName}
+                  </p>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-500 tabular-nums">
+                    {match.birthdate && (
+                      <span>Born {formatShortDate(match.birthdate, match.birthdate)}</span>
+                    )}
+                    {match.birthdate && match.sex && <span aria-hidden="true">·</span>}
+                    {match.sex && <span>{match.sex}</span>}
+                    {role === "rhu" && match.activeVisitId && (
+                      <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                        In today&apos;s queue
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="shrink-0">
+                  {role === "bhc" ? (
+                    <Button
+                      type="button"
+                      variant="brand"
+                      size="compact"
+                      data-modal-primary={index === 0 ? "true" : undefined}
+                      disabled={saving}
+                      onClick={() => openExistingMatch(match)}
+                      className="w-full sm:w-auto"
+                    >
+                      Open existing patient
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="brand"
+                      size="compact"
+                      data-modal-primary={index === 0 ? "true" : undefined}
+                      disabled={saving}
+                      onClick={() => checkInMatch(match)}
+                      className="w-full sm:w-auto"
+                    >
+                      {match.activeVisitId ? "Back to queue" : "Use this patient"}
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
       </ModalShell>}
     </>
   );

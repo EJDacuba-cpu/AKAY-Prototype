@@ -155,3 +155,99 @@ for (const role of ['bhc', 'rhu']) {
     } finally { await app.close(); router.dispose(); client.clear(); }
   });
 }
+
+test('bhc registration shows possible duplicate modal, supports Register anyway, and opens existing patient', async () => {
+  const calls = [];
+  let rejectDuplicate = true;
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  const router = createMemoryRouter([
+    {
+      path: '/bhc/patients/add',
+      element: createElement(RegistrationForm, {
+        role: 'bhc',
+        basePath: '/bhc',
+        registry: { households: [], patients: [], connections: [] },
+        savedPatientOverride: { birthDate: '1990-01-01', ...address },
+        householdEnabled: false,
+        savePatient: async (data, _connection, _id, _replacement, options) => {
+          calls.push({ data, options });
+          if (rejectDuplicate && !options?.confirmDuplicate) {
+            const err = new Error('A patient with the same name, birthdate, and sex is already registered at this BHC.');
+            err.status = 409;
+            err.code = 'POSSIBLE_DUPLICATE_PATIENT';
+            err.payload = {
+              matches: [{ id: 42, full_name: 'Ana Cruz', birthdate: '1990-01-01', sex: 'Female' }],
+            };
+            throw err;
+          }
+          return { id: '99', firstName: data.firstName, lastName: data.lastName, birthDate: data.birthDate, sex: data.sex, civilStatus: data.civilStatus, ...address };
+        },
+      }),
+    },
+    { path: '/bhc/patients/:id', element: createElement('div', null, 'Existing BHC Patient Page') },
+  ], { initialEntries: ['/bhc/patients/add'] });
+  const app = await mount(createElement(QueryClientProvider, { client }, createElement(RouterProvider, { router })));
+  try {
+    await changeInput(app.container.querySelector('[name="firstName"]'), 'Ana');
+    await changeInput(app.container.querySelector('[name="lastName"]'), 'Cruz');
+    await click(app.container.querySelector('input[name="sex"][value="Female"]'));
+    await click(app.container.querySelector('[aria-controls="civilStatus-options"]'));
+    await click([...document.querySelectorAll('[role="option"]')].find(node => node.textContent === 'Single'));
+
+    await act(async () => app.container.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    assert.match(document.body.textContent, /Possible duplicate patient/);
+    assert.match(document.body.textContent, /1 matching record found/);
+    assert.match(document.body.textContent, /This BHC already has a patient with the same name, birthdate, and sex/);
+    assert.match(document.body.textContent, /Ana Cruz/);
+    assert.match(document.body.textContent, /Born Jan 1, 1990/);
+    assert.match(document.body.textContent, /Female/);
+    assert.equal(calls.length, 1);
+    assert.equal(Boolean(calls[0].options?.confirmDuplicate), false);
+
+    await click([...document.body.querySelectorAll('button')].find(node => node.textContent === 'Open existing patient'));
+    assert.equal(router.state.location.pathname, '/bhc/patients/42');
+    assert.match(app.container.textContent, /Existing BHC Patient Page/);
+  } finally { await app.close(); router.dispose(); client.clear(); }
+
+  // Also verify "Register anyway" sends confirmDuplicate: true for BHC.
+  const retryCalls = [];
+  const retryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  const retryRouter = createMemoryRouter([
+    {
+      path: '/bhc/patients/add',
+      element: createElement(RegistrationForm, {
+        role: 'bhc',
+        basePath: '/bhc',
+        registry: { households: [], patients: [], connections: [] },
+        savedPatientOverride: { birthDate: '1990-01-01', ...address },
+        householdEnabled: false,
+        savePatient: async (data, _connection, _id, _replacement, options) => {
+          retryCalls.push(options);
+          if (!options?.confirmDuplicate) {
+            const err = new Error('A patient with the same name and birthdate is already registered at this BHC.');
+            err.status = 409;
+            err.code = 'POSSIBLE_DUPLICATE_PATIENT';
+            err.payload = { matches: [{ id: 42, full_name: 'Ana Cruz', birthdate: '1990-01-01' }] };
+            throw err;
+          }
+          return { id: '100', firstName: data.firstName, lastName: data.lastName, birthDate: data.birthDate, sex: data.sex, civilStatus: data.civilStatus, ...address };
+        },
+      }),
+    },
+  ], { initialEntries: ['/bhc/patients/add'] });
+  const retryApp = await mount(createElement(QueryClientProvider, { client: retryClient }, createElement(RouterProvider, { router: retryRouter })));
+  try {
+    await changeInput(retryApp.container.querySelector('[name="firstName"]'), 'Ana');
+    await changeInput(retryApp.container.querySelector('[name="lastName"]'), 'Cruz');
+    await click(retryApp.container.querySelector('input[name="sex"][value="Female"]'));
+    await click(retryApp.container.querySelector('[aria-controls="civilStatus-options"]'));
+    await click([...document.querySelectorAll('[role="option"]')].find(node => node.textContent === 'Single'));
+
+    await act(async () => retryApp.container.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    assert.equal(retryCalls.length, 1);
+    await click([...document.body.querySelectorAll('button')].find(node => node.textContent === 'Register anyway'));
+    assert.equal(retryCalls.length, 2);
+    assert.equal(retryCalls[1]?.confirmDuplicate, true);
+    assert.match(document.body.textContent, /Patient Successfully Registered/);
+  } finally { await retryApp.close(); retryRouter.dispose(); retryClient.clear(); }
+});

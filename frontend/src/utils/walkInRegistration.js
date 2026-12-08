@@ -48,6 +48,7 @@ export function duplicatePrompt(error) {
       id: match.id,
       fullName: match.full_name,
       birthdate: match.birthdate ?? null,
+      sex: match.sex ?? null,
       activeVisitId: match.active_visit_id ?? null,
     })),
   };

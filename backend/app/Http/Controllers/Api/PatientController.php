@@ -10,6 +10,7 @@ use App\Services\AuditLogger;
 use App\Services\FacilityAccessService;
 use App\Services\Households;
 use App\Services\PatientDetail;
+use App\Services\PatientDuplicateCheckService;
 use App\Services\PatientIdentity;
 use App\Services\PatientRelationships;
 use App\Services\RhuVisitQueueService;
@@ -246,16 +247,39 @@ class PatientController extends Controller
                 $user,
                 (string) ($data['first_name'] ?? ''),
                 (string) ($data['last_name'] ?? ''),
-                $data['birthdate'] ?? null
+                $data['birthdate'] ?? null,
+                $data['middle_name'] ?? null,
+                $data['sex'] ?? null
             );
             if ($duplicates !== []) {
                 return response()->json([
-                    'message' => 'A patient with the same name and birthdate is already registered at this RHU.',
+                    'message' => 'A patient with the same name, birthdate, and sex is already registered at this RHU.',
                     'code' => 'POSSIBLE_DUPLICATE_PATIENT',
                     'matches' => array_map(fn (array $row): array => [
                         ...PatientIdentity::response($row['patient'], false),
                         'active_visit_id' => $row['active_visit_id'],
                     ], $duplicates),
+                ], 409);
+            }
+        }
+
+        if ($user->isBhc()) {
+            $duplicates = $confirmDuplicate ? [] : app(PatientDuplicateCheckService::class)->findForBhc(
+                (int) $user->barangay_health_center_id,
+                (string) ($data['first_name'] ?? ''),
+                $data['middle_name'] ?? null,
+                (string) ($data['last_name'] ?? ''),
+                $data['birthdate'] ?? null,
+                $data['sex'] ?? null
+            );
+            if ($duplicates !== []) {
+                return response()->json([
+                    'message' => 'A patient with the same name, birthdate, and sex is already registered at this BHC.',
+                    'code' => 'POSSIBLE_DUPLICATE_PATIENT',
+                    'matches' => array_map(
+                        fn (Patient $patient): array => PatientIdentity::response($patient, false),
+                        $duplicates
+                    ),
                 ], 409);
             }
         }

@@ -189,4 +189,29 @@ class RhuWalkInRegistrationTest extends TestCase
         $this->assertSame(1, Patient::count());
         $this->assertSame(0, RhuVisitQueueEntry::count());
     }
+
+    public function test_different_sex_or_conflicting_middle_name_does_not_warn_at_rhu(): void
+    {
+        $existing = Patient::create([
+            'first_name' => 'Ana',
+            'middle_name' => 'Reyes',
+            'last_name' => 'Cruz',
+            'sex' => 'Female',
+            'birthdate' => '1990-01-01',
+            'status' => 'active',
+            'rural_health_unit_id' => $this->rhu->id,
+        ]);
+
+        // Different sex does not warn.
+        $this->register(['middle_name' => 'Reyes', 'sex' => 'Male'])->assertCreated();
+
+        // Conflicting non-empty middle name does not warn.
+        $this->register(['middle_name' => 'Santos', 'sex' => 'Female'])->assertCreated();
+
+        // Matching middle initial still warns.
+        $this->register(['middle_name' => 'R.', 'sex' => 'Female'])
+            ->assertConflict()
+            ->assertJsonPath('code', 'POSSIBLE_DUPLICATE_PATIENT')
+            ->assertJsonPath('matches.0.id', $existing->id);
+    }
 }
